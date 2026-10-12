@@ -1,0 +1,142 @@
+<script setup lang="ts">
+const props = defineProps<{
+  open: boolean
+  title: string
+  back?: boolean
+  tall?: boolean
+  centered?: boolean
+  titleInContent?: boolean
+  contentKey?: string
+}>()
+const emit = defineEmits<{ close: [], closed: [], back: [] }>()
+const { t } = useLocale()
+const dialog = ref<HTMLDialogElement>()
+const heading = ref<HTMLHeadingElement>()
+const body = ref<HTMLDivElement>()
+const titleId = useId()
+const closing = ref(false)
+let revision = 0
+let previousFocus: HTMLElement | null = null
+let previousOverflow = ''
+function release() {
+  if (!import.meta.client) return
+  document.body.style.overflow = previousOverflow
+  if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
+  previousFocus = null
+}
+watch(
+  () => props.open,
+  async (open) => {
+    const request = ++revision
+    await nextTick()
+    const element = dialog.value
+    if (!element || request !== revision) return
+    if (open) {
+      closing.value = false
+      if (!element.open) {
+        previousFocus = document.activeElement as HTMLElement
+        previousOverflow = document.body.style.overflow
+        document.body.style.overflow = 'hidden'
+        element.showModal()
+        heading.value?.focus({ preventScroll: true })
+      }
+    }
+    else if (element.open) {
+      closing.value = true
+      await nextTick()
+      // Keep the native focus trap and scroll lock until the exit finishes.
+      await Promise.allSettled(element.getAnimations().map(animation => animation.finished))
+      if (request !== revision || props.open) return
+      element.close()
+      closing.value = false
+      release()
+      emit('closed')
+    }
+  },
+  { immediate: true },
+)
+watch(
+  () => props.title,
+  async () => {
+    await nextTick()
+    if (!props.open || !dialog.value?.open) return
+    body.value?.scrollTo({ top: 0 })
+    heading.value?.focus({ preventScroll: true })
+  },
+)
+onBeforeUnmount(() => {
+  revision++
+  if (dialog.value?.open) {
+    dialog.value.close()
+    release()
+  }
+})
+function backdrop(event: MouseEvent) {
+  if (closing.value || event.target !== dialog.value) return
+  const rect = dialog.value.getBoundingClientRect()
+  if (
+    event.clientX < rect.left
+    || event.clientX > rect.right
+    || event.clientY < rect.top
+    || event.clientY > rect.bottom
+  )
+    emit('close')
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <dialog
+      ref="dialog"
+      class="app-sheet"
+      :class="{ 'sheet-tall': tall, 'sheet-centered': centered, 'sheet-title-in-content': titleInContent, 'is-closing': closing }"
+      :inert="closing"
+      :aria-labelledby="titleId"
+      @cancel.prevent="emit('close')"
+      @click="backdrop"
+    >
+      <div
+        v-if="!centered && !titleInContent"
+        class="sheet-handle"
+        aria-hidden="true"
+      />
+      <header class="sheet-header">
+        <button
+          v-if="back"
+          class="icon-button"
+          :aria-label="t('Back')"
+          @click="emit('back')"
+        >
+          <AppIcon name="ArrowLeft" />
+        </button>
+        <h2
+          :id="titleId"
+          ref="heading"
+          :class="{ 'sr-only': titleInContent }"
+          tabindex="-1"
+        >
+          {{ title }}
+        </h2>
+        <button
+          class="icon-button sheet-close"
+          :aria-label="t('Close')"
+          @click="emit('close')"
+        >
+          <AppIcon :name="centered ? 'X' : 'ChevronDown'" />
+        </button>
+      </header>
+      <Transition
+        name="sheet-content"
+        mode="out-in"
+      >
+        <div
+          :key="contentKey || title"
+          ref="body"
+          class="sheet-body"
+        >
+          <slot />
+        </div>
+      </Transition>
+    </dialog>
+  </Teleport>
+</template>

@@ -1,0 +1,7 @@
+Asset: public/images/login-character.png
+Tool: built-in image_gen, transparent_background=true
+Reference: user-provided login sheet screenshot (style and composition only).
+The final PNG preserves the generated transparent alpha channel.
+
+Prompt:
+Use case: illustration-story. Asset type: transparent PNG character illustration for a dark comic website login sheet. The attached screenshot is a STYLE AND COMPOSITION REFERENCE ONLY, specifically its teal-haired illustrated woman above the login buttons. Generate ONLY a standalone original anime character cutout, no website or screenshot. An adult woman in her twenties with teal twin-tail hair, a black streetwear jacket with small purple accents over an opaque dark top, high-waisted dark shorts, friendly confident expression, one hand raised behind her head like the reference. Polished detailed anime game illustration, clean silhouette and softly lit face, subtle teal edge light so dark clothing remains legible on a charcoal UI. Centered upright composition from complete head and raised arm to upper thighs, no cropped hair or hands, compact vertical silhouette using most of a portrait canvas with a small transparent margin. True transparent alpha background. No lettering, slogans, logos, text, framing, card, shadow backdrop, UI controls, red rectangle, or other characters.
