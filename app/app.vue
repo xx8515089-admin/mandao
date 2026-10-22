@@ -21,8 +21,16 @@ const theme = computed(() =>
 )
 useHead({ htmlAttrs: { 'data-theme': theme } })
 useHead({ htmlAttrs: { lang: localeTag }, titleTemplate: title => t(title || 'MANDO') })
+useHead({ meta: [{ name: 'theme-color', content: computed(() => theme.value === 'dark' ? '#121315' : '#faf9f6') }] })
+if (!import.meta.dev) useHead({ link: [{ rel: 'manifest', href: '/manifest.webmanifest' }] })
 
 const route = useRoute()
+const { sheet } = useSheet()
+// Load the overlay tree on first use, then keep it mounted for closing animations.
+const sheetHostLoaded = ref(Boolean(sheet.value))
+watch(sheet, (value) => {
+  if (value) sheetHostLoaded.value = true
+})
 
 const { sync } = useLibrary()
 function syncLibrary(event: StorageEvent) {
@@ -60,7 +68,7 @@ const hasMainNav = computed(() =>
       id="main"
       tabindex="-1"
     >
-      <NuxtPage />
+      <NuxtPage :keepalive="{ include: ['HomePage', 'AccountPage'] }" />
     </main>
     <nav
       v-if="hasMainNav"
@@ -93,5 +101,6 @@ const hasMainNav = computed(() =>
       ><AppIcon name="UserRound" /><span>{{ t('Me') }}</span></NuxtLink>
     </nav>
   </div>
-  <ClientOnly><SheetHost /></ClientOnly>
+  <ClientOnly><LazySheetHost v-if="sheetHostLoaded" /></ClientOnly>
+  <ClientOnly><SessionChangeNotice /></ClientOnly>
 </template>

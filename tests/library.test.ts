@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseLibrary, resumeChapter, recentComics } from '../app/utils/library.ts'
+import { parseLibrary, resumeChapter, recentComics, readingComicSnapshot, readingHistoryComic, historyResumeChapter, completeHistoryComic } from '../app/utils/library.ts'
 import { contentError } from '../app/utils/contentError.ts'
 import { comics } from '../app/data/comics.ts'
 
@@ -65,4 +65,52 @@ test('content not found remains 404 while request failures get a retryable error
     contentError({ statusCode: 500, message: 'internal backend details' }, '漫画').message,
     '漫画 is unavailable. Please try again.',
   )
+})
+
+test('saved display metadata immediately produces history cards without live chapter or account state', () => {
+  const saved = { ...progress(3), comic: readingComicSnapshot({ ...comic, collected: true, chapterList: [{ id: 'paid', number: 3, title: 'Paid', readable: true, coins: 50 }] }) }
+  const local = readingHistoryComic(comic.id, saved)
+  assert.equal(local.title, comic.title)
+  assert.equal(local.coverUrl, comic.coverUrl)
+  assert.deepEqual(local.genres, comic.genres)
+  assert.equal(historyResumeChapter(local, saved), 3)
+  assert.equal(local.chapterList, undefined)
+  assert.equal(local.collected, undefined)
+  assert.equal(Object.hasOwn(saved.comic, 'chapterList'), false)
+  assert.equal(Object.hasOwn(saved.comic, 'collected'), false)
+})
+
+test('legacy history stays visible and resumable while metadata is missing', () => {
+  const saved = progress(12)
+  const local = readingHistoryComic('123', saved)
+  assert.equal(local.title, '#123')
+  assert.equal(local.cover, -1)
+  assert.equal(local.chapters, 0, 'an unknown total must not be fabricated from the last read chapter')
+  assert.equal(historyResumeChapter(local, saved), 12)
+  const olderSnapshot = { ...saved, comic: { title: 'Existing local title', cover: -1, genres: [], status: 'Ongoing' as const } }
+  assert.equal(readingHistoryComic('123', olderSnapshot).title, 'Existing local title')
+  assert.equal(historyResumeChapter(readingHistoryComic('123', olderSnapshot), olderSnapshot), 12)
+})
+
+test('background enrichment preserves reading time and exact position, and persists only display data', () => {
+  const saved = { ...progress(2), position: { scrollY: 430, pageIndex: 1, pageOffset: 0.5 } }
+  const history = { [comic.id]: saved }
+  const enriched = completeHistoryComic(history, comic.id, saved.updatedAt, comic)
+  assert.deepEqual(enriched[comic.id], { ...saved, comic: readingComicSnapshot(comic) })
+  assert.equal(Object.hasOwn(history[comic.id]!, 'comic'), false)
+  const restored = parseLibrary(JSON.stringify({ history: enriched })).history
+  assert.equal(restored[comic.id]?.comic?.chapters, comic.chapters)
+  assert.deepEqual(restored[comic.id]?.position, saved.position)
+})
+
+test('late metadata cannot restore deleted history or overwrite newer reading records', () => {
+  const old = progress(2)
+  const deleted = {}
+  assert.equal(completeHistoryComic(deleted, comic.id, old.updatedAt, comic), deleted)
+  const newer = { [comic.id]: progress(8, '2026-10-16T10:00:00.000Z') }
+  assert.equal(completeHistoryComic(newer, comic.id, old.updatedAt, comic), newer)
+  const cached = { [comic.id]: { ...old, comic: readingComicSnapshot({ ...comic, title: 'Newer snapshot' }) } }
+  assert.equal(completeHistoryComic(cached, comic.id, old.updatedAt, comic), cached)
+  const untouched = { [comic.id]: old }
+  assert.equal(completeHistoryComic(untouched, comic.id, old.updatedAt, { ...comic, id: 'wrong' }), untouched)
 })

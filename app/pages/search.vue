@@ -6,9 +6,23 @@ const { t, locale } = useLocale()
 const { revision } = useAccount()
 const route = useRoute()
 const repo = useComicRepository()
-const { data: genreData } = await useAsyncData('search-genres', () => repo.genres(), { watch: [locale] })
-const page = ref(1)
-const term = computed(() => queryText(route.query.q).trim().slice(0, 100))
+const { data: genreData, status: genreStatus, error: genreError, refresh: refreshGenres } = useAsyncData('search-genres', () => repo.genres(), { watch: [locale, revision], lazy: true })
+// URL parameters are entry values; filtering stays within this page.
+const criteria = ref({
+  term: queryText(route.query.q).slice(0, 100),
+  genre: queryText(route.query.genre),
+  page: 1,
+})
+const term = computed(() => criteria.value.term)
+const selectedGenre = computed(() => criteria.value.genre)
+const page = computed({
+  get: () => criteria.value.page,
+  set: (value) => { criteria.value = { ...criteria.value, page: value } },
+})
+const hasFilters = computed(() => !!term.value || !!selectedGenre.value)
+const selectedGenreName = computed(() => genreData.value?.find(genre =>
+  (repo.isMock ? genre.genre : String(genre.id)) === selectedGenre.value,
+)?.genre || selectedGenre.value)
 const search = ref(term.value)
 const recent = ref<string[]>([])
 const searchKey = 'mando-search-history-v1'
@@ -45,12 +59,18 @@ onMounted(() => {
   remember(term.value)
 })
 watch(term, (value) => {
-  page.value = 1
   search.value = value
   remember(value)
 })
 function submit(value = search.value) {
-  navigateTo({ path: '/search', query: value.trim() ? { q: value.trim().slice(0, 100) } : {} })
+  criteria.value = { ...criteria.value, term: value.trim().slice(0, 100), page: 1 }
+}
+function selectGenre(value: string) {
+  criteria.value = { ...criteria.value, genre: selectedGenre.value === value ? '' : value, page: 1 }
+}
+function clearFilters() {
+  search.value = ''
+  criteria.value = { term: '', genre: '', page: 1 }
 }
 function clearHistory() {
   recent.value = []
@@ -61,15 +81,15 @@ const {
   status,
   error,
   refresh,
-} = await useAsyncData(
+} = useAsyncData(
   'search-results',
   () =>
-    term.value ? repo.page({ search: term.value }, page.value) : Promise.resolve({ list: [], total: 0 }),
-  { watch: [term, page, locale, revision] },
+    hasFilters.value ? repo.page({ search: term.value, genre: selectedGenre.value }, page.value) : Promise.resolve({ list: [], total: 0 }),
+  { watch: [criteria, locale, revision], lazy: true },
 )
 const results = computed(() => resultPage.value?.list || [])
-const { data: popular, error: popularError } = await useAsyncData('search-popular', () =>
-  repo.rank(), { watch: [locale, revision] },
+const { data: popular, error: popularError, status: popularStatus, refresh: refreshPopular } = useAsyncData('search-popular', () =>
+  repo.rank(), { watch: [locale, revision], lazy: true },
 )
 useSeoMeta({
   title: () => (term.value ? `Search：${term.value} · MANDO` : 'Search comics · MANDO'),
@@ -80,10 +100,13 @@ useSeoMeta({
   <div class="page-container inner-page search-page">
     <div class="account-heading">
       <h1>{{ t('Search comics') }}</h1>
-      <NuxtLink to="/explore">{{ t('Browse genres') }}<AppIcon
-        name="ChevronRight"
-        :size="16"
-      /></NuxtLink>
+      <button
+        v-if="hasFilters"
+        class="text-link"
+        @click="clearFilters"
+      >
+        {{ t('Reset filters') }}
+      </button>
     </div>
     <form
       class="reader-search"
@@ -105,7 +128,44 @@ useSeoMeta({
         {{ t('Search') }}
       </button>
     </form>
-    <template v-if="!term">
+    <section
+      class="search-section"
+      aria-labelledby="search-categories-heading"
+    >
+      <div class="search-section-heading">
+        <h2 id="search-categories-heading">
+          {{ t('Categories') }}
+        </h2>
+      </div>
+      <ApiState
+        inline
+        :pending="genreStatus === 'pending'"
+        :error="genreError"
+        @retry="refreshGenres()"
+      />
+      <div
+        v-if="!genreError && genreStatus !== 'pending'"
+        class="search-chips"
+      >
+        <button
+          :class="{ active: !selectedGenre }"
+          :aria-pressed="!selectedGenre"
+          @click="selectGenre('')"
+        >
+          {{ t('All') }}
+        </button>
+        <button
+          v-for="genre in (genreData || [])"
+          :key="String(genre.id)"
+          :class="{ active: selectedGenre === (repo.isMock ? genre.genre : String(genre.id)) }"
+          :aria-pressed="selectedGenre === (repo.isMock ? genre.genre : String(genre.id))"
+          @click="selectGenre(repo.isMock ? genre.genre || '' : String(genre.id))"
+        >
+          {{ genre.genre }}
+        </button>
+      </div>
+    </section>
+    <template v-if="!hasFilters">
       <ClientOnly>
         <section
           v-if="recent.length"
@@ -131,65 +191,48 @@ useSeoMeta({
           </div>
         </section>
       </ClientOnly>
-      <section class="search-section">
+      <section
+        class="search-section"
+        aria-labelledby="search-recommendations-heading"
+      >
         <div class="search-section-heading">
-          <h2>
-            <AppIcon
-              name="Flame"
-              :size="20"
-            />{{ t('Popular searches') }}
+          <h2 id="search-recommendations-heading">
+            {{ t('Everyone is watching') }}
           </h2>
-          <span>{{ t('Popular in the catalog') }}</span>
+        </div>
+        <ApiState
+          inline
+          :pending="popularStatus === 'pending'"
+          :error="popularError"
+          @retry="refreshPopular()"
+        />
+        <div
+          v-if="!popularError && popularStatus !== 'pending' && popular?.length"
+          class="comic-grid search-recommendations"
+        >
+          <ComicCard
+            v-for="comic in popular"
+            :key="comic.id"
+            :comic="comic"
+          />
         </div>
         <p
-          v-if="popularError"
-          class="account-local-note"
+          v-else-if="!popularError && popularStatus === 'success'"
+          class="empty-state"
         >
-          {{ t('Popular titles are unavailable. You can still search the catalog.') }}
+          {{ t('No comics yet') }}
         </p>
-        <div
-          v-else
-          class="search-popular"
-        >
-          <button
-            v-for="(comic, index) in (popular || []).slice(0, 6)"
-            :key="comic.id"
-            @click="submit(comic.title)"
-          >
-            <span>{{ t(String(index + 1).padStart(2, '0')) }}</span><strong>{{ comic.title }}</strong><AppIcon
-              name="Search"
-              :size="15"
-            />
-          </button>
-        </div>
-      </section>
-      <section class="search-section">
-        <div class="search-section-heading">
-          <h2>{{ t('Explore a genre') }}</h2>
-        </div>
-        <div class="search-chips">
-          <button
-            v-for="genre in (genreData || [])"
-            :key="String(genre.id)"
-            @click="navigateTo({ path: '/explore', query: { genre: genre.genre } })"
-          >
-            {{ genre.genre }}
-          </button>
-        </div>
       </section>
     </template>
     <template v-else>
-      <div class="search-section-heading result-heading">
-        <h2>“{{ t(term) }}{{ t('” results') }}</h2>
+      <div class="search-section-heading result-heading search-section">
+        <h2>{{ term ? `“${term}${t('” results')}` : selectedGenreName }}</h2>
         <span v-if="!error && status !== 'pending'">{{ t(resultPage?.total || 0) }} {{ t('comics') }}</span>
       </div>
-      <div
+      <ApiState
         v-if="status === 'pending'"
-        class="empty-state"
-        role="status"
-      >
-        {{ t('Searching…') }}
-      </div>
+        pending
+      />
       <div
         v-else-if="error"
         class="empty-state"
@@ -224,14 +267,14 @@ useSeoMeta({
         <p>{{ t('Try a shorter comic title or browse genres.') }}</p>
         <button
           class="button primary"
-          @click="submit('')"
+          @click="clearFilters"
         >
           {{ t('Back to search') }}
         </button>
       </div>
     </template>
     <ApiPagination
-      v-if="term"
+      v-if="hasFilters"
       :page="page"
       :total="resultPage?.total || 0"
       :pending="status === 'pending'"
@@ -246,3 +289,13 @@ useSeoMeta({
     </p>
   </div>
 </template>
+
+<style scoped>
+.search-chips button.active {
+  color: var(--orange);
+  border-color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 10%, var(--surface));
+}
+.result-heading h2 { overflow-wrap: anywhere; min-width: 0; }
+.result-heading > span { flex-shrink: 0; margin-left: 12px; }
+</style>

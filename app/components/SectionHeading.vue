@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const { t } = useLocale()
 defineProps<{ title: string, subtitle?: string, to?: string, label?: string, eyebrow?: string }>()
+defineEmits<{ navigate: [] }>()
 </script>
 
 <template>
@@ -21,6 +22,7 @@ defineProps<{ title: string, subtitle?: string, to?: string, label?: string, eye
       v-if="to"
       :to="to"
       class="text-link"
+      @click="$emit('navigate')"
     >{{ t(label || 'View all') }}<AppIcon
       name="ArrowRight"
       :size="16"

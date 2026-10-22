@@ -50,3 +50,13 @@ test('reader decodes serialized pages and rejects malformed or unsafe URLs', () 
   assert.deepEqual(mapChapter({ pages: '[]' }, 1).pages, [])
   assert.equal(safeImage('javascript:alert(1)'), undefined)
 })
+
+test('chapter login requirements remain separate from purchase access', () => {
+  const comic = mapDetail({ id: 1, chapters: [
+    { id: 11, number: 1, is_login: 0, user_buy: 0 },
+    { id: 12, number: 2, is_login: 1, user_buy: 1 },
+    { id: 13, number: 3, user_buy: 0 },
+  ] })
+  assert.deepEqual(comic.chapterList?.map(chapter => chapter.requiresLogin), [false, true, false])
+  assert.deepEqual(comic.chapterList?.map(chapter => chapter.readable), [false, true, false])
+})

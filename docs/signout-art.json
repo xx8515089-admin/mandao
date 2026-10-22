@@ -1,0 +1,6 @@
+{
+  "generator": "Built-in image_gen",
+  "path": "public/illustrations/signout-reader.webp",
+  "prompt": "Use case: illustration-story. Asset type: small transparent decorative illustration for a comic reading app sign-out confirmation dialog, displayed about 185px wide on charcoal. Create a charming original chibi comic reader with short tousled dark cocoa-purple hair, head resting on folded arms atop a soft pale mint cushion with an oval silhouette. Calm sleepy expression, tiny warm cheeks, relaxed and gently playful, no crying or sadness. Polished hand-drawn anime sticker illustration, soft cel shading, crisp delicate dark outlines, rounded shapes, restrained pastel palette with a tiny coral sleeve detail. Centered complete subject, compact wide silhouette about 1.65:1, generous transparent margin, readable at small size. Genuine transparent background, no environment, no cast shadow outside subject, no white sticker border, no text, no letters, no logo, no watermark. Only the isolated illustration, no UI or buttons.",
+  "processing": "Resized to 480px wide and encoded as WebP at quality 85, preserving generated transparency."
+}

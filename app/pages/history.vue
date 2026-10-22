@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { recentComics, resumeChapter } from '~/utils/library'
+import { historyResumeChapter as resumeChapter } from '~/utils/library'
 
 const { t, localeTag } = useLocale()
 
-const { data: recentData, error, refresh, status, page, total } = await useRecentLibrary()
+const { data: recentData, error, refresh, status, page, total } = useRecentLibrary()
 const { history, storageAvailable } = useLibrary()
-const recent = computed(() => recentComics(recentData.value?.list || [], history.value))
+const recent = computed(() => recentData.value.list)
 function readTime(id: string) {
   const value = history.value[id]?.updatedAt
   return value
@@ -33,15 +33,12 @@ useSeoMeta({ title: 'Reading history · MANDO' })
       <h1>{{ t('Reading history') }}</h1>
       <span>{{ t('Most recently read') }}</span>
     </div>
+    <ApiState
+      v-if="status === 'pending' && !recent.length"
+      pending
+    />
     <div
-      v-if="status === 'pending'"
-      class="empty-state"
-      role="status"
-    >
-      {{ t('Loading your history…') }}
-    </div>
-    <div
-      v-else-if="error"
+      v-else-if="error && !recent.length"
       class="empty-state"
     >
       <h2>{{ t('Reading history is unavailable') }}</h2>
@@ -81,9 +78,10 @@ useSeoMeta({ title: 'Reading history · MANDO' })
               </ComicLink>
               <p>
                 {{ t('Last read · Ch.') }} {{ t(resumeChapter(comic, history[comic.id])) }}
-                <span>/ {{ t(comic.chapters) }}</span>
+                <span v-if="comic.chapters > 0">/ {{ t(comic.chapters) }}</span>
               </p>
               <progress
+                v-if="comic.chapters > 0"
                 :value="resumeChapter(comic, history[comic.id]) || 0"
                 :max="comic.chapters"
                 :aria-label="t(`${comic.title} chapter progress`)"
@@ -114,9 +112,7 @@ useSeoMeta({ title: 'Reading history · MANDO' })
         >{{ t('Explore comics') }}</NuxtLink>
       </div>
       <template #fallback>
-        <div class="empty-state">
-          {{ t('Loading your history…') }}
-        </div>
+        <ApiState pending />
       </template>
     </ClientOnly>
     <ApiPagination
@@ -127,6 +123,9 @@ useSeoMeta({ title: 'Reading history · MANDO' })
     />
     <p v-if="recentData?.unavailable">
       {{ t('Some previously read comics are unavailable.') }}
+      <button @click="refresh()">
+        {{ t('Try again') }}
+      </button>
     </p>
     <p class="account-local-note">
       {{

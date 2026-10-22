@@ -1,33 +1,66 @@
-interface PendingOrder { orderId: string, userId: string, returnTo?: string }
-const key = 'mando-pending-order-v1'
+import type { Chapter } from '~/types/comic'
+import { paymentChapter, type PendingOrder, type ChapterPurchaseState, type PaymentChapter } from '~/utils/paymentContinuation'
+import { checkoutRequests, pendingOrderKey, pendingOrderFromStorage, type ActiveCheckouts, type CheckoutAttempt } from '~/utils/checkoutAttempt'
+
 export function usePayment() {
   const pendingOrder = useState<PendingOrder | null>('payment-pending', () => null)
-  const { user } = useAccount()
+  const activeCheckouts = useState<ActiveCheckouts>('payment-checkout-active', () => ({}))
+  const { user, revision } = useAccount()
+  const checkoutActive = computed(() => !!activeCheckouts.value[String(user.value?.id)])
+  const readyChapter = useState<{ userId: string, revision: number, target: PaymentChapter, chapter: Chapter } | null>('payment-ready-chapter', () => null)
   function restore() {
     if (!import.meta.client) return
     try {
-      const saved = JSON.parse(sessionStorage.getItem(key) || 'null')
-      pendingOrder.value = saved && typeof saved.orderId === 'string' && saved.userId === String(user.value?.id) ? saved : null
+      pendingOrder.value = user.value ? pendingOrderFromStorage(sessionStorage, String(user.value.id)) : null
     }
-    catch {
-      pendingOrder.value = null
-    }
+    catch { pendingOrder.value = null }
   }
-  function remember(orderId: string, returnTo?: string) {
-    const safeReturn = returnTo && /^\/(read|comic)\/[\w-]+(?:\/\d+)?$/.test(returnTo) ? returnTo : '/bookshelf'
-    pendingOrder.value = { orderId, userId: String(user.value?.id), returnTo: safeReturn }
-    // Never start checkout if its order cannot be recovered on return.
-    sessionStorage.setItem(key, JSON.stringify(pendingOrder.value))
+  function beginCheckout(input: Pick<CheckoutAttempt, 'kind' | 'productId' | 'payName' | 'returnTo' | 'chapter'>) {
+    if (!user.value) throw new Error('Please sign in to continue.')
+    const attempt = checkoutRequests(activeCheckouts.value, sessionStorage).begin({
+      ...input, chapter: paymentChapter(input.chapter), id: crypto.randomUUID(),
+      userId: String(user.value.id),
+    })
+    pendingOrder.value = null
+    return attempt
   }
-  function clear() {
+  function finishCheckout(attempt: CheckoutAttempt, orderId: string) {
+    const order = checkoutRequests(activeCheckouts.value, sessionStorage).complete(attempt, orderId)
+    if (String(user.value?.id) === attempt.userId) pendingOrder.value = order
+  }
+  function endCheckout(attempt: CheckoutAttempt) {
+    // Releasing a finished request must not depend on storage remaining available.
+    if (activeCheckouts.value[attempt.userId]?.id === attempt.id) activeCheckouts.value[attempt.userId] = undefined
+  }
+  function savePurchase(orderId: string, state: ChapterPurchaseState | undefined) {
+    if (!pendingOrder.value || pendingOrder.value.orderId !== orderId || pendingOrder.value.userId !== String(user.value?.id)) throw new Error('Payment account changed. Please sign in again.')
+    const updated = { ...pendingOrder.value, chapterPurchase: state }
+    sessionStorage.setItem(pendingOrderKey(updated.userId), JSON.stringify(updated))
+    pendingOrder.value = updated
+  }
+  function prepareChapter(target: PaymentChapter, chapter: Chapter) {
+    readyChapter.value = { userId: String(user.value?.id), revision: revision.value, target, chapter }
+  }
+  function consumeChapter(comicId: string, position: number) {
+    const ready = readyChapter.value
+    if (!ready || ready.userId !== String(user.value?.id) || ready.revision !== revision.value || ready.target.comicId !== comicId || ready.target.position !== position) return
+    readyChapter.value = null
+    return ready.chapter
+  }
+  function clear(orderId?: string) {
+    if (orderId && pendingOrder.value?.orderId !== orderId) return
+    const owner = pendingOrder.value?.userId
     pendingOrder.value = null
     try {
-      sessionStorage.removeItem(key)
+      if (owner) sessionStorage.removeItem(pendingOrderKey(owner))
     }
     catch { /* In-memory state is already cleared. */ }
   }
   watch(() => user.value?.id, () => {
     restore()
   })
-  return { pendingOrder, restore, remember, clear }
+  watch(revision, () => {
+    readyChapter.value = null
+  }, { flush: 'sync' })
+  return { pendingOrder, checkoutActive, restore, beginCheckout, finishCheckout, endCheckout, clear, savePurchase, prepareChapter, consumeChapter }
 }

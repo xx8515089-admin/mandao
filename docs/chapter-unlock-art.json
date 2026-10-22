@@ -1,0 +1,7 @@
+{
+  "tool": "Built-in image_gen",
+  "asset": "public/illustrations/chapter-unlock-reader.webp",
+  "source": "exec-9921ad1f-901f-4159-9f48-8b0ce4a2db3a.png",
+  "prompt": "Edit this manga character cutout: change the seated male reader into a clearly adult young woman, keeping the same elegant 2D Japanese manga fine ink linework, soft restrained cel shading, quiet mood, full-body compact seated three-quarter pose holding an open manga, looking gently over her left shoulder. Feminine soft facial features, gentle friendly expression, shoulder-length ash-blond hair with soft bangs and one tiny coral hair clip, slightly petite adult silhouette. Keep the oversized midnight navy hoodie, relaxed charcoal trousers and ivory sneakers, small closed book she sits on, tiny coral bookmark. Preserve the low-saturation slate blue, warm ivory and muted blond palette. Keep every part of the body, manga and feet within the square frame, with transparent breathing room at all edges. No added symbols, no glitter, no gold, no background scene, no text, no 3D or photorealism. Preserve genuine transparent alpha background. This is a small tasteful character illustration for a manga app UI.",
+  "notes": "Female character edit of a 2D manga reader. User rejected the earlier 3D character and book/key concepts. Transparent alpha preserved; web asset encoded at 480px."
+}

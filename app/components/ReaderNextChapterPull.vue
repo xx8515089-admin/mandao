@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { createChapterPull, type ChapterPullPoint } from '~/utils/chapterPull'
 
-const props = defineProps<{ contentId: string, nextTo: string, enabled: boolean }>()
+const props = defineProps<{ contentId: string, nextTo: string, enabled: boolean, openNext: () => Promise<unknown> }>()
 const emit = defineEmits<{ pulling: [] }>()
 const { t } = useLocale()
 const gesture = createChapterPull()
@@ -78,7 +78,7 @@ async function release(point: ChapterPullPoint) {
   navigating.value = true
   emit('pulling')
   try {
-    const result = await navigateTo(props.nextTo)
+    const result = await props.openNext()
     if (result === false || result instanceof Error) throw new Error('Navigation interrupted')
   }
   catch {

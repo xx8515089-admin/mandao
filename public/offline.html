@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#121315">
+    <meta name="robots" content="noindex">
+    <title>You’re offline · MANDO</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <style>
+      * { box-sizing: border-box; }
+      :root { color-scheme: dark; --paper: #121315; --ink: #f3f1ed; --muted: #95979c; --line: #2b2d31; }
+      body { margin: 0; background: #08090b; color: var(--ink); font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      main { width: min(100%, 500px); min-height: 100svh; margin: auto; padding: 28px 28px max(28px, env(safe-area-inset-bottom)); background: var(--paper); display: flex; flex-direction: column; }
+      header { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; letter-spacing: -.6px; }
+      header img { width: 32px; height: 32px; }
+      .content { margin-block: auto; padding: 52px 0 64px; text-align: center; }
+      .art { position: relative; width: 188px; height: 170px; margin: 0 auto 32px; }
+      .halo { position: absolute; inset: 7px 15px 0; border: 1px solid #ff835c20; border-radius: 50%; background: radial-gradient(circle, #ff835c15, transparent 70%); }
+      .halo::after { content: ''; position: absolute; inset: 19px; border: 1px dashed #ff835c30; border-radius: 50%; }
+      .book { position: absolute; width: 126px; height: 106px; left: 27px; top: 36px; transform: rotate(-9deg); filter: drop-shadow(0 12px 18px #0003); }
+      .signal { position: absolute; right: 8px; bottom: 4px; width: 54px; height: 54px; padding: 13px; border-radius: 18px; border: 5px solid var(--paper); background: #ff835c; color: #35190f; }
+      .eyebrow { margin: 0 0 12px; font-size: 10px; letter-spacing: 2px; font-weight: 650; text-transform: uppercase; color: #ff9878; }
+      h1 { max-width: 330px; margin: 0 auto; font-size: clamp(26px, 7vw, 32px); line-height: 1.2; letter-spacing: -.8px; text-wrap: balance; }
+      .description { max-width: 300px; margin: 18px auto 28px; font-size: 14px; line-height: 1.75; color: var(--muted); }
+      button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 50px; min-width: 176px; padding: 12px 22px; border: 0; border-radius: 14px; background: #ff835c; color: #21100a; font: 650 14px system-ui, sans-serif; cursor: pointer; }
+      button:focus-visible { outline: 2px solid var(--ink); outline-offset: 5px; }
+      footer { display: flex; align-items: center; justify-content: center; gap: 8px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.6; color: var(--muted); text-align: center; }
+      footer svg { flex-shrink: 0; color: #ff9878; }
+      svg { display: block; }
+      :root[data-theme='light'] { color-scheme: light; --paper: #faf9f6; --ink: #222125; --muted: #6e6d73; --line: #e5e2df; }
+      :root[data-theme='light'] body { background: #eeece7; }
+      :root[data-theme='light'] .eyebrow { color: #af421f; }
+    </style>
+    <script src="/offline.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header><img src="/favicon.svg" alt="" width="32" height="32">MANDO</header>
+      <section class="content" aria-labelledby="title">
+        <div class="art" aria-hidden="true">
+          <div class="halo"></div>
+          <svg class="book" viewBox="0 0 126 106" fill="none">
+            <path d="M8 18C28 10 46 13 63 24C80 13 98 10 118 18V88C96 81 80 84 63 95C46 84 30 81 8 88V18Z" fill="#c75f3d"/>
+            <path d="M12 11C29 7 48 11 63 21V88C47 78 30 75 12 79V11Z" fill="#ffe3be"/>
+            <path d="M114 11C97 7 78 11 63 21V88C79 78 96 75 114 79V11Z" fill="#ffcc98"/>
+            <path d="M63 22V87" stroke="#d88a59" stroke-width="2"/>
+            <path d="M24 28C34 27 43 29 51 33M24 40C34 39 43 41 51 45M24 52C34 51 43 53 51 57M76 33C85 29 94 27 103 28M76 45C85 41 94 39 103 40M76 57C85 53 94 51 103 52" stroke="#c58a61" stroke-width="3" stroke-linecap="round"/>
+            <path d="M87 10V35L94 30L101 32V9" fill="#ef744c"/>
+          </svg>
+          <svg class="signal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M3 3l18 18M9 5a16 16 0 0112 3M3 8l2-1M12 10a10 10 0 016 2M6 12l2-1M9 16a5 5 0 016 0"/>
+            <circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/>
+          </svg>
+        </div>
+        <p class="eyebrow" data-copy="label">You’re offline</p>
+        <h1 id="title" data-copy="title">A little pause in the story.</h1>
+        <p class="description" data-copy="description">Reconnect to the internet to get back to your next chapter.</p>
+        <button id="retry" type="button"><span data-copy="retry">Try again</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 10-2 5"/></svg></button>
+      </section>
+      <footer><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4-5 7-8 9-3-2-8-5-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></svg><span data-copy="saved">Your reading progress stays on this device.</span></footer>
+    </main>
+  </body>
+</html>

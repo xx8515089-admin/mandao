@@ -1,4 +1,6 @@
 .app-sheet {
+  position: fixed;
+  inset: 0;
   width: min(100%, var(--app-width));
   max-width: 100%;
   max-height: calc(100dvh - 28px);
@@ -37,6 +39,15 @@
 .sheet-tall {
   height: min(600px, calc(100dvh - 28px));
 }
+.sheet-recharge {
+  height: min(780px, calc(100dvh - 28px));
+}
+.sheet-recharge .sheet-body {
+  padding-inline: 20px;
+}
+.sheet-recharge .purchase-checkout {
+  background: var(--surface);
+}
 .sheet-handle {
   width: 32px;
   height: 4px;
@@ -72,7 +83,17 @@
   padding: 4px 24px calc(28px + env(safe-area-inset-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.sheet-body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.sheet-body:has(.api-loading-page) {
+  position: relative;
+  flex: 1;
+  min-height: min(200px, 40dvh);
 }
 .sheet-title-in-content .sheet-header {
   position: absolute;
@@ -95,6 +116,8 @@
   padding-top: 44px;
 }
 .sheet-form {
+  --form-field-height: 54px;
+  --form-field-radius: 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -116,11 +139,62 @@
   width: 100%;
   border: 1px solid var(--line);
   background: var(--raised);
-  border-radius: 12px;
+  border-radius: var(--form-field-radius);
   padding: 14px;
-  font-size: 14px;
-  min-height: 50px;
+  font-size: 16px;
+  line-height: 1.5;
+  min-height: var(--form-field-height);
   resize: vertical;
+}
+.sheet-form :is(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: .75;
+}
+.verification-code-field {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--form-field-height);
+  padding-right: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--form-field-radius);
+  background: var(--raised);
+}
+.sheet-form .verification-code-field input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  min-height: calc(var(--form-field-height) - 2px);
+  padding-block: 13px;
+  border: 0;
+  background: transparent;
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-form .verification-code-field input::placeholder {
+  letter-spacing: normal;
+}
+.verification-code-field > button {
+  flex: 0 0 auto;
+  max-width: 55%;
+  min-width: 88px;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--orange);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.verification-code-field > button:focus-visible {
+  outline-offset: 0;
+}
+.verification-code-field > button:disabled {
+  background: transparent;
+  color: var(--muted);
+  opacity: 1;
 }
 .sheet-primary {
   width: 100%;
@@ -202,7 +276,8 @@
   display: grid;
   gap: 10px;
 }
-.provider-list button {
+.provider-list > button,
+.google-sign-in > button {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) 20px;
   align-items: center;
@@ -240,7 +315,7 @@
 }
 .auth-links {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 14px;
   margin-top: 10px;
   color: var(--muted);

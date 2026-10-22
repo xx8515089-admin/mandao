@@ -14,13 +14,27 @@ export interface HomeModule {
   style: number | null
   title: string
   groupTitle: string
+  canSeeAll: boolean
   layout: HomeLayout
   source: HomeSource
   comics: Comic[]
 }
 
-export interface HomeFeed {
+export interface HomeGroup {
+  id: string
+  title: string
   modules: HomeModule[]
+}
+
+export interface HomeFeed {
+  groups: HomeGroup[]
   community: Comic[]
   notice: string
+}
+
+export interface HomePageSnapshot {
+  context: string
+  home?: HomeFeed
+  ranking?: Comic[]
+  week?: HomeWeekDay[]
 }

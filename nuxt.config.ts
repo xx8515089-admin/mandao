@@ -2,7 +2,8 @@ export default defineNuxtConfig({
   modules: ['@nuxt/eslint'],
   devtools: { enabled: false },
   app: {
-    pageTransition: { name: 'page', mode: 'out-in' },
+    // Async routes and cached pages must not wait for an outgoing DOM node.
+    pageTransition: false,
     head: {
       title: 'MANDO — Your next great read',
       htmlAttrs: { lang: 'en-US' },
@@ -11,9 +12,15 @@ export default defineNuxtConfig({
           name: 'description',
           content: 'Discover comics, save your favorites, and pick up where you left off on MANDO.',
         },
-        { name: 'theme-color', content: '#121215' },
+        { name: 'theme-color', content: '#121315' },
+        { name: 'apple-mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-title', content: 'MANDO' },
+        { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
       ],
-      link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+      link: [
+        { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
+        { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
+      ],
     },
   },
   css: [
@@ -32,9 +39,19 @@ export default defineNuxtConfig({
     backendBase: '',
     packageName: '',
     channelId: '',
-    public: { apiBase: '/api/backend', useMock: false },
+    public: {
+      apiBase: '/api/backend',
+      useMock: false,
+      googleClientId: '310390262402-8oi5qq9qr7ouui2ujco127if3oi4iknt.apps.googleusercontent.com',
+    },
   },
   compatibilityDate: '2025-11-01',
+  vite: {
+    optimizeDeps: {
+      // Scan only the icons we import, before the first page discovers them.
+      entries: ['./components/AppIcon.vue'],
+    },
+  },
   typescript: { strict: true },
   eslint: {
     config: {

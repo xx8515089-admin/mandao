@@ -1,4 +1,5 @@
 import type { Comic, ReadingProgress } from '../types/comic.ts'
+import { parseReadingPosition } from './readingPosition.ts'
 
 export const LIBRARY_KEY = 'mando-library-v1'
 export interface LibraryData {
@@ -38,9 +39,20 @@ export function parseLibrary(raw: string | null): LibraryData {
         || !Number.isFinite(Date.parse(item.updatedAt))
       )
         continue
+      const position = parseReadingPosition(item.position)
+      const comic = isRecord(item.comic) && typeof item.comic.title === 'string' && item.comic.title.trim()
+        ? {
+            title: item.comic.title.slice(0, 500),
+            cover: typeof item.comic.cover === 'number' && Number.isSafeInteger(item.comic.cover) ? item.comic.cover : -1,
+            coverUrl: typeof item.comic.coverUrl === 'string' && /^https?:\/\//i.test(item.comic.coverUrl) ? item.comic.coverUrl : undefined,
+            genres: Array.isArray(item.comic.genres) ? item.comic.genres.filter((genre): genre is string => typeof genre === 'string').slice(0, 20) : [],
+            status: item.comic.status === 'Completed' ? 'Completed' as const : 'Ongoing' as const,
+            ...(typeof item.comic.chapters === 'number' && Number.isSafeInteger(item.comic.chapters) && item.comic.chapters >= 0 ? { chapters: item.comic.chapters } : {}),
+          }
+        : undefined
       entries.push([
         id,
-        { chapter: item.chapter, updatedAt: new Date(item.updatedAt).toISOString() },
+        { chapter: item.chapter, updatedAt: new Date(item.updatedAt).toISOString(), ...(position ? { position } : {}), ...(comic ? { comic } : {}) },
       ])
     }
   }
@@ -60,4 +72,33 @@ export function recentComics(comics: Comic[], history: LibraryData['history']): 
   return comics
     .filter(comic => Object.hasOwn(history, comic.id) && resumeChapter(comic, history[comic.id]))
     .sort((a, b) => history[b.id]!.updatedAt.localeCompare(history[a.id]!.updatedAt))
+}
+
+export function readingComicSnapshot(comic: Comic): NonNullable<ReadingProgress['comic']> {
+  return { title: comic.title, cover: comic.cover, coverUrl: comic.coverUrl, genres: [...comic.genres], status: comic.status, chapters: comic.chapters }
+}
+
+/** Display local records without treating cached metadata as reading/payment authority. */
+export function readingHistoryComic(id: string, progress: ReadingProgress): Comic {
+  const saved = progress.comic
+  return {
+    id, title: saved?.title || `#${id}`, englishTitle: '', author: '', description: '',
+    cover: saved?.cover ?? -1, coverUrl: saved?.coverUrl, genres: saved?.genres || [],
+    status: saved?.status || 'Ongoing', chapters: saved?.chapters ?? 0,
+    color: '#ff7043', rating: 0, readers: 0, updatedAt: progress.updatedAt,
+  }
+}
+
+export function historyResumeChapter(comic: Comic, progress?: ReadingProgress): number {
+  // Older snapshots do not contain a chapter count. Keep their saved position;
+  // the reader resolves missing chapter IDs and checks access on entry.
+  return resumeChapter(comic, progress) ?? progress?.chapter ?? 1
+}
+
+export function completeHistoryComic(history: LibraryData['history'], id: string, updatedAt: string, comic: Comic): LibraryData['history'] {
+  const progress = history[id]
+  // A late metadata response must not restore deleted records or replace a
+  // newer reading snapshot, timestamp, or exact scroll position.
+  if (!progress || progress.comic || progress.updatedAt !== updatedAt || comic.id !== id || !comic.title.trim()) return history
+  return { ...history, [id]: { ...progress, comic: readingComicSnapshot(comic) } }
 }

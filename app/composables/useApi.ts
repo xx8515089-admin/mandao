@@ -1,32 +1,39 @@
 import { ApiError, checkEnvelope, type ApiEnvelope } from '~/utils/api'
 
-export function useApi() {
+export function useApi(scope: 'backend' | 'auth' = 'backend') {
   const config = useRuntimeConfig()
   const request = useRequestFetch()
   const { locale } = useLocale()
-  const account = useState('account-user', () => null)
-  const revision = useState('account-revision', () => 0)
+  const binding = useSessionBinding()
+  const { user: account, revision, sessionKey } = binding
   return async <T>(path: string, options: { method?: 'GET' | 'POST', query?: Record<string, unknown>, body?: Record<string, unknown> } = {}) => {
-    const requestRevision = revision.value
     if (String(config.public.useMock) === 'true')
       throw new ApiError('Account and payment services are disabled in demo mode.')
+    if (binding.checkSignal()) throw new ApiError('Your account changed. Please confirm your action again.', -409, true)
+    const requestRevision = revision.value
+    const requestKey = sessionKey.value
+    const login = path === '/api/user/register' || (scope === 'auth' && path === '/google')
     let result: ApiEnvelope<T>
     try {
-      result = await request<ApiEnvelope<T>>(`${config.public.apiBase}${path}`, {
+      result = await request<ApiEnvelope<T>>(`${scope === 'auth' ? '/api/auth' : config.public.apiBase}${path}`, {
         ...options,
+        headers: requestKey && !login ? { 'X-Mando-Session': requestKey } : undefined,
         query: { ...options.query, comics_language: locale.value === 'pt-BR' ? 'pt' : locale.value },
-        timeout: 20000, retry: 0,
+        timeout: scope === 'auth' ? 45000 : 20000, retry: 0,
       })
     }
     catch (error: unknown) {
       const response = error as { data?: { data?: { message?: string }, statusMessage?: string } }
       throw new ApiError(response.data?.data?.message || response.data?.statusMessage || 'Service unavailable. Please try again.', -503)
     }
-    if (requestRevision !== revision.value) throw new ApiError('Your account changed. Please try again.')
+    // After transmission the result can be financially ambiguous. Do not label
+    // a discarded response as a request that was rejected before reaching buy.
+    if (binding.checkSignal() || requestRevision !== revision.value) throw new ApiError('Your account changed. Please confirm your action again.')
     if (result.code === -401 && account.value) {
-      account.value = null
-      revision.value++
+      binding.invalidate('Please sign in to continue.')
+      binding.publish()
     }
+    if (result.code === -409) binding.invalidate('Your account changed. Please confirm your action again.', true)
     return checkEnvelope(result)
   }
 }

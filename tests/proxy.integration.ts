@@ -5,12 +5,15 @@ import { createServer, type IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
 test('production proxy preserves the API contract and isolates user sessions', { timeout: 30000 }, async (t) => {
   const requests: Array<{ url: string, method: string, headers: IncomingHttpHeaders, body: string }> = []
+  const googleClientId = 'test-web-client.apps.googleusercontent.com'
   const contractErrors: string[] = []
   let mode = 'success'
+  let renderInitUnavailable = true
   let catalogGate: Promise<void> | undefined
   const fixture = createServer(async (req, res) => {
     let body = ''
@@ -18,6 +21,12 @@ test('production proxy preserves the API contract and isolates user sessions', {
     requests.push({ url: req.url || '/', method: req.method || '', headers: req.headers, body })
     const requestUrl = new URL(req.url || '/', 'http://fixture')
     const json = body ? JSON.parse(body) : {}
+    if (req.headers.authorization === 'expired-in-flight' && requestUrl.pathname.endsWith('/user/info')) {
+      await expiredSessionGate
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify({ code: -401, message: 'Expired' }))
+      return
+    }
     const legacyFields = ['account_id', 'comics_id', 'chapter_id', 'chapter_ids', 'page_size', 'search_title', 'search_genre', 'search_state', 'comics_name', 'verify_email', 'order_id']
     for (const field of legacyFields) {
       if (requestUrl.searchParams.has(field) || Object.hasOwn(json, field)) contractErrors.push(`${requestUrl.pathname}: legacy request field ${field}`)
@@ -40,15 +49,18 @@ test('production proxy preserves the API contract and isolates user sessions', {
       }
       const data = path.endsWith('/init')
         ? { init: [{ id: 10, title: 'Group heading', module: [
-            { id: 2, style: 2, title: 'Grid', comics },
+            { id: 2, style: 2, title: 'Grid', more: 1, comics },
             { id: 1, style: '1', title: '', comics },
-            { id: 3, style: 1, title: 'Rail', comics },
+            { id: 3, style: 1, title: 'Rail', more: 0, comics },
             { id: 4, style: 3, title: 'Ranked', comics: [{ id: 999, title: 'Wrong init rank content' }] },
             { id: 8, style: 6, title: 'Daily updates', comics: [] },
             { id: 5, style: 4, title: 'List', comics },
             { id: 6, style: 5, title: 'Wide', comics },
             { id: 7, style: 999, title: 'Unknown style', comics },
-          ] }] }
+          ] },
+          { id: 3, title: 'Manhwa', module: [{ id: 30, style: 1, title: null, comics: [{ id: 301, title: 'Manhwa Only Comic' }] }] },
+          { id: 4, title: 'WSTN', module: [] },
+          ] }
         : path.endsWith('/chapter/details')
           ? { id: 11, number: 1, title: 'First Chapter', pages: '["https://cdn.example.test/first.webp"]' }
           : path.endsWith('/details')
@@ -65,12 +77,14 @@ test('production proxy preserves the API contract and isolates user sessions', {
       await catalogGate
       const path = new URL(req.url || '/', 'http://fixture').pathname
       res.setHeader('Content-Type', 'application/json')
-      if (path.endsWith('/init')) res.end(JSON.stringify({ code: 500, message: 'init unavailable' }))
+      if (path.endsWith('/init') && renderInitUnavailable) res.end(JSON.stringify({ code: 500, message: 'init unavailable' }))
       else {
         const comic = { id: 1, title: 'Fixture Comic', genres: [] }
-        const data = path.endsWith('/genre')
-          ? [{ id: 1, genre: 'Romance' }]
-          : path.endsWith('/list') ? { list: [comic], totality: 1 } : []
+        const data = path.endsWith('/user/info')
+          ? { id: 91, nickname: 'SSR account fixture', balance: 100 }
+          : path.endsWith('/init')
+            ? { init: [], genre: [{ id: 1, genre: 'Romance' }] }
+            : path.endsWith('/list') ? { list: [comic], totality: 1 } : []
         res.end(JSON.stringify({ code: 0, data }))
       }
       return
@@ -89,20 +103,41 @@ test('production proxy preserves the API contract and isolates user sessions', {
       res.end(JSON.stringify({ code: -401, message: 'Expired' }))
       return
     }
+    if (mode === 'chapter-locked' || mode === 'insufficient-coins') {
+      res.end(JSON.stringify({ code: mode === 'chapter-locked' ? -101 : -102, message: mode, data: null }))
+      return
+    }
+    if (mode === 'upstream-conflict') {
+      res.end(JSON.stringify({ code: -409, message: 'Upstream conflict', data: null, requestRejected: true }))
+      return
+    }
     if (mode === 'sql-error') {
       res.end(JSON.stringify({ code: 500, msg: 'SQL secret details' }))
       return
     }
+    if (mode === 'delete-failed') {
+      res.end(JSON.stringify({ code: 0, data: false }))
+      return
+    }
+    if (requestUrl.pathname.endsWith('/coinRecord/list') || requestUrl.pathname.endsWith('/orderRecord/list')) {
+      const page = Number(requestUrl.searchParams.get('page'))
+      const pageSize = Number(requestUrl.searchParams.get('pageSize'))
+      const all = Array.from({ length: 45 }, (_, index) => ({ id: index + 1, recordInfo: `Fixture coin record ${index + 1}`, coin: '-50', balance: '100', createdAt: '2026-06-17', orderId: `fixture-order-${index + 1}`, money: 9.99, status: 1 }))
+      res.end(JSON.stringify({ code: 0, data: { records: all.slice((page - 1) * pageSize, page * pageSize), total: all.length, page, pageSize } }))
+      return
+    }
     const info = { id: 91, nickname: 'Test Reader', accountId: 'fixture@example.test', verifyEmail: 'verified@example.test', balance: 200, memberDate: '2026-12-31' }
     const data = requestUrl.pathname.endsWith('/user/register')
-      ? { authorization: 'test-raw-token', info }
-      : requestUrl.pathname.endsWith('/user/info')
-        ? info
-        : requestUrl.pathname.endsWith('/signin/init')
-          ? { rewards: [{ continuousSignin: 1, award: 10, type: 1 }], signinInfo: { todaySignin: true, continuousSignin: 1 } }
-          : requestUrl.pathname.endsWith('/chapter/calculate')
-            ? { balance: null, consume_icon_amount: 30, chapter_count: 2, discount: 0 }
-            : req.method === 'POST' ? true : { list: [], totality: 0 }
+      ? (json.type === 'google' ? { Authorization: 'test-google-token', info: { ...info, authorization: 'must-not-leak' } } : { authorization: 'test-raw-token', info })
+      : requestUrl.pathname.endsWith('/user/queryExist')
+        ? { status: 1, emailRegisterStatus: 0, tripartiteEmailBindStatus: 0 }
+        : requestUrl.pathname.endsWith('/user/info')
+          ? info
+          : requestUrl.pathname.endsWith('/signin/init')
+            ? { rewards: [{ continuousSignin: 1, award: 10, type: 1 }], signinInfo: { todaySignin: true, continuousSignin: 1 } }
+            : requestUrl.pathname.endsWith('/chapter/calculate')
+              ? { balance: null, consume_icon_amount: 30, chapter_count: 2, discount: 0 }
+              : req.method === 'POST' ? true : { list: [], totality: 0 }
     res.end(JSON.stringify({ code: 0, data }))
   })
   fixture.listen(0, '127.0.0.1')
@@ -112,9 +147,9 @@ test('production proxy preserves the API contract and isolates user sessions', {
   await once(probe, 'listening')
   const port = (probe.address() as AddressInfo).port
   await new Promise(resolve => probe.close(resolve))
-  const child = spawn(process.execPath, ['.output/server/index.mjs'], {
+  const child = spawn(process.execPath, ['--import', './tests/helpers/google-api-fixture.mjs', '.output/server/index.mjs'], {
     cwd: process.cwd(), windowsHide: true,
-    env: { ...process.env, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port), NUXT_BACKEND_BASE: `http://127.0.0.1:${(fixture.address() as AddressInfo).port}/comics-project`, NUXT_PACKAGE_NAME: 'test.product', NUXT_CHANNEL_ID: 'test-channel', NUXT_PUBLIC_USE_MOCK: 'false' },
+    env: { ...process.env, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port), NUXT_BACKEND_BASE: `http://127.0.0.1:${(fixture.address() as AddressInfo).port}/comics-project`, NUXT_PACKAGE_NAME: 'test.product', NUXT_CHANNEL_ID: 'test-channel', NUXT_PUBLIC_USE_MOCK: 'false', NUXT_PUBLIC_GOOGLE_CLIENT_ID: googleClientId },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let logs = ''
@@ -141,7 +176,57 @@ test('production proxy preserves the API contract and isolates user sessions', {
     await delay(100)
   }
   assert.ok(ready, logs)
+  const worker = await fetch(`${base}/sw.js`)
+  assert.equal(worker.status, 200)
+  assert.match(worker.headers.get('content-type')!, /javascript/)
+  assert.match(worker.headers.get('cache-control')!, /no-store/)
+  assert.equal(worker.headers.get('service-worker-allowed'), '/')
+  assert.match(await worker.text(), /const BUILD_VERSION = "[a-f0-9-]+"/)
+  const manifest = await (await fetch(`${base}/manifest.webmanifest`)).json()
+  assert.equal(manifest.display, 'standalone')
+  for (const path of ['/offline.html', '/offline.js', '/favicon.svg', '/icons/apple-touch-icon.png', ...manifest.icons.map((icon: { src: string }) => icon.src)]) {
+    assert.equal((await fetch(`${base}${path}`)).status, 200, `PWA asset ${path}`)
+  }
+  const meHtml = await (await fetch(`${base}/me`)).text()
+  assert.match(meHtml, /rel="manifest"[^>]+manifest.webmanifest/)
   const call = (path: string, options?: RequestInit) => fetch(`${base}/api/backend${path}`, options)
+  assert.equal((await fetch(`${base}/api/auth/google/challenge`, { method: 'POST', headers: { Origin: 'https://foreign.example' } })).status, 403)
+  const challenge = await fetch(`${base}/api/auth/google/challenge`, { method: 'POST', headers: { Origin: base } })
+  const googleCookie = challenge.headers.get('set-cookie')!.split(';')[0]!
+  assert.match(challenge.headers.get('set-cookie')!, /HttpOnly/i)
+  const { nonce } = await challenge.json()
+  const googleHeaders = { 'Content-Type': 'application/json', 'Origin': base, 'Cookie': googleCookie }
+  const googleAuth = (body: Record<string, unknown>, headers = googleHeaders, query = '') => fetch(`${base}/api/auth/google${query}`, { method: 'POST', headers, body: JSON.stringify(body) })
+  const beforeRejectedGoogle = requests.length
+  assert.equal((await call('/api/user/register', { method: 'POST', headers: googleHeaders, body: JSON.stringify({ type: 'google', accessToken: 'fixture-valid', nonce }) })).status, 400)
+  assert.equal((await googleAuth({ accessToken: 'fixture-valid', nonce }, { ...googleHeaders, Origin: 'https://foreign.example' })).status, 403)
+  assert.equal(requests.length, beforeRejectedGoogle, 'Google identity must enter through the same-origin auth route')
+  for (const accessToken of ['fixture-invalid', 'fixture-audience', 'fixture-expired', 'fixture-subject', 'fixture-unverified']) {
+    const beforeGoogle = requests.length
+    assert.equal((await googleAuth({ accessToken, nonce, accountId: 'forged-id', email: 'forged@example.test' })).status, 401)
+    assert.equal(requests.length, beforeGoogle, 'invalid Google credentials must never reach registration')
+  }
+  assert.equal((await googleAuth({ accessToken: 'fixture-valid', nonce: 'wrong-nonce' })).status, 401)
+  const googleLogin = await googleAuth({ accessToken: 'fixture-valid', nonce, accountId: 'forged-id', email: 'forged@example.test' }, googleHeaders, '?accountId=forged-id&email=forged@example.test')
+  assert.equal(googleLogin.status, 200)
+  assert.deepEqual(JSON.parse(requests.at(-1)!.body), { type: 'google', accountId: 'verified-google-id', email: 'verified@gmail.com', nickname: 'Verified Reader', profile: 'https://example.test/avatar.png' })
+  assert.equal(new URL(requests.at(-1)!.url, base).searchParams.has('accountId'), false)
+  assert.match(googleLogin.headers.get('set-cookie')!, /mando-session=test-google-token/)
+  const googleResult = await googleLogin.json()
+  assert.equal(googleResult.data.Authorization, undefined)
+  assert.equal(googleResult.data.info.authorization, undefined)
+  assert.equal(googleResult.data.sessionKey, createHash('sha256').update('test-google-token').digest('hex'))
+  assert.equal((await googleAuth({ accessToken: 'fixture-valid', nonce }, { ...googleHeaders, Cookie: '' })).status, 401)
+  const guestFeedback = { email: 'guest@example.test', content: 'Fixture guest feedback only' }
+  const emailQuery = { email: 'fixture@example.test' }
+  const emailStatus = await call('/api/user/queryExist', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify(emailQuery) })
+  assert.deepEqual((await emailStatus.json()).data, { status: 1, emailRegisterStatus: 0, tripartiteEmailBindStatus: 0 })
+  assert.deepEqual(JSON.parse(requests.at(-1)!.body), emailQuery)
+  assert.equal(requests.at(-1)!.headers.authorization, undefined)
+  const guestResult = await call('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify(guestFeedback) })
+  assert.equal((await guestResult.json()).data, true)
+  assert.deepEqual(JSON.parse(requests.at(-1)!.body), guestFeedback)
+  assert.equal(requests.at(-1)!.headers.authorization, undefined)
   const login = await call('/api/user/register', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify({ type: 'email', accountId: 'fixture@example.test', password: 'fixture-only' }) })
   assert.equal(login.status, 200)
   const cookie = login.headers.get('set-cookie')!
@@ -149,6 +234,11 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.match(cookie, /SameSite=Lax/i)
   const auth = cookie.split(';')[0]!
   const loginData = (await login.json()).data
+  const sessionKey = loginData.sessionKey
+  const authHeaders = { 'Cookie': auth, 'X-Mando-Session': sessionKey }
+  assert.equal(sessionKey, createHash('sha256').update('test-raw-token').digest('hex'))
+  assert.deepEqual(await (await fetch(`${base}/api/session`, { headers: { Cookie: auth } })).json(), { authenticated: true, sessionKey })
+  assert.deepEqual(await (await fetch(`${base}/api/session`)).json(), { authenticated: false, sessionKey: null })
   assert.equal(loginData.authorization, undefined, 'raw token must only be stored in the HttpOnly cookie')
   assert.equal(loginData.info.memberDate, '2026-12-31')
   assert.equal(loginData.info.verifyEmail, 'verified@example.test')
@@ -167,7 +257,7 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.equal((await quoted.json()).data.consume_icon_amount, 30, 'response VO keeps its documented snake_case fields')
   assert.match(quoted.headers.get('cache-control')!, /no-store/)
 
-  await call('/api/comics/collect/save?channelId=wrong-channel&device=apple&comics_language=ja&comicsLanguage=de&r18=1', { method: 'POST', headers: { 'Cookie': auth, 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify({ comicsId: 6376, channelId: 'wrong-channel', channel_id: 'wrong-channel', device: 'apple', comics_language: 'fr', comicsLanguage: 'de', r18: 1 }) })
+  await call('/api/comics/collect/save?channelId=wrong-channel&device=apple&comics_language=ja&comicsLanguage=de&r18=1', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify({ comicsId: 6376, channelId: 'wrong-channel', channel_id: 'wrong-channel', device: 'apple', comics_language: 'fr', comicsLanguage: 'de', r18: 1 }) })
   assert.deepEqual(JSON.parse(requests.at(-1).body), { comicsId: 6376 })
   const contextUrl = new URL(requests.at(-1).url, 'http://fixture')
   assert.equal(contextUrl.searchParams.get('channelId'), 'test-channel')
@@ -179,56 +269,209 @@ test('production proxy preserves the API contract and isolates user sessions', {
   const signin = await (await call('/api/activity/signin/init', { headers: { Cookie: auth } })).json()
   assert.equal(signin.data.signinInfo.todaySignin, true)
   assert.equal(signin.data.rewards[0].continuousSignin, 1)
+  const comments = await call('/api/comics/comment/list?comicsId=6376&page=1&pageSize=20')
+  assert.equal(comments.status, 200)
+  assert.deepEqual((await comments.json()).data, { list: [], totality: 0 })
+  const commentQuery = new URL(requests.at(-1)!.url, 'http://fixture').searchParams
+  assert.equal(commentQuery.get('comicsId'), '6376')
+  assert.equal(commentQuery.get('pageSize'), '20')
   for (const [path, body] of [
     ['/api/comics/collect/del', { comicsId: [6376, 6377] }],
     ['/api/comics/chapter/buy', { chapterId: 236974 }],
     ['/api/comics/comment/save', { comicsId: 6376, score: 4 }],
+    ['/api/comics/comment/save', { comicsId: 6376, comment: 'Fixture comment only', anonymity: 0 }],
     ['/api/user/bindEmail', { verifyEmail: 'fixture@example.test', code: '123456' }],
+    ['/api/user/sendVerifyCode', { email: 'fixture@example.test' }],
+    ['/api/user/resetEmailPassword', { email: 'fixture@example.test', password: 'fixture-password', code: '123456' }],
     ['/payment/subscription/cancel', { orderId: 'fixture-order' }],
+    ['/api/feedback', { email: 'edited@example.test', content: 'Fixture order feedback only', orderId: '0009007199254740993' }],
   ] as const) {
-    const result = await call(path, { method: 'POST', headers: { 'Cookie': auth, 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify(body) })
+    const result = await call(path, { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify(body) })
     assert.equal(result.status, 200)
     assert.deepEqual(JSON.parse(requests.at(-1).body), body)
   }
   const before = requests.length
   assert.equal((await call('/api/comics/collect/save', { method: 'POST', headers: { Origin: 'https://foreign.example' } })).status, 403)
-  assert.equal((await call('/api/user/logout', { method: 'POST' })).status, 404)
+  assert.equal((await (await call('/api/user/logout', { method: 'POST' })).json()).code, -401)
+  assert.equal((await call('/api/user/logout', { headers: { Cookie: auth } })).status, 404)
+  assert.equal((await call('/api/user/logout', { method: 'POST', headers: { Cookie: auth, Origin: 'https://foreign.example' } })).status, 403)
   assert.equal((await call('/internal/v1/auth/resolve')).status, 404)
   assert.equal((await call('/api/comics/genre', { method: 'POST' })).status, 404)
   assert.equal((await call('/api/comics/init', { method: 'POST' })).status, 404)
   assert.equal(requests.length, before)
 
-  const signedOut = await fetch(`${base}/api/session`, { method: 'DELETE', headers: { Cookie: auth, Origin: base } })
+  const signedOut = await fetch(`${base}/api/session`, { method: 'DELETE', headers: { ...authHeaders, Origin: base } })
   assert.equal((await signedOut.json()).authenticated, false)
   assert.match(signedOut.headers.get('set-cookie')!, /Max-Age=0/i)
   assert.equal(requests.length, before, 'ordinary sign-out must never call account deletion')
 
+  mode = 'delete-failed'
+  const failedDeletion = await call('/api/user/logout', { method: 'POST', headers: { ...authHeaders, Origin: base } })
+  assert.equal((await failedDeletion.json()).data, false)
+  assert.equal(failedDeletion.headers.get('set-cookie'), null, 'failed deletion must preserve the session')
+  mode = 'success'
+  const deleted = await call('/api/user/logout', { method: 'POST', headers: { ...authHeaders, Origin: base } })
+  assert.equal((await deleted.json()).data, true)
+  assert.equal(deleted.headers.get('set-cookie'), null, 'a delayed account-deletion response cannot erase a newer login; the current client explicitly clears its matching session')
+  assert.equal(requests.at(-1)!.method, 'POST')
+  assert.equal(requests.at(-1)!.headers.authorization, 'test-raw-token')
+  assert.equal(requests.at(-1)!.body, '', 'account deletion needs no body')
+
+  const historyStart = requests.length
+  const coinHistory = await fetch(`${base}/account/coins`, { headers: { Cookie: auth } })
+  const historyHtml = await coinHistory.text()
+  assert.equal(coinHistory.status, 200)
+  assert.equal([...historyHtml.matchAll(/class="coin-record"/g)].length, 20, 'coin history renders its first page of record cards')
+  assert.match(historyHtml, /Fixture coin record 20/)
+  assert.match(historyHtml, /data-testid="infinite-loader"/)
+  assert.doesNotMatch(historyHtml, /aria-label="Pages"/)
+  assert.doesNotMatch(historyHtml, /href="\/recharge\?type=coin"/, 'coin history has no recharge action in its header')
+  const coinRequests = requests.slice(historyStart).filter(req => req.url.includes('/coinRecord/list?'))
+  assert.equal(coinRequests.length, 1, 'rendering history requests only its first page')
+  assert.equal(new URL(coinRequests[0]!.url, base).searchParams.get('page'), '1')
+  assert.equal(new URL(coinRequests[0]!.url, base).searchParams.get('pageSize'), '20')
+  const nextHistory = await call('/user/coinRecord/list?page=2&pageSize=20', { headers: { Cookie: auth } })
+  const nextRecords = (await nextHistory.json()).data
+  assert.equal(nextRecords.records[0].id, 21)
+  assert.equal(nextRecords.records.length, 20)
+  assert.equal(nextRecords.total, 45)
+  const ordersHtml = await (await fetch(`${base}/account/orders`, { headers: { Cookie: auth } })).text()
+  assert.match(ordersHtml, /aria-label="Pages"/, 'order history retains its existing page navigation')
+
   mode = 'expired'
   const expired = await call('/api/user/info', { headers: { Cookie: auth } })
   assert.equal((await expired.json()).code, -401)
-  assert.match(expired.headers.get('set-cookie')!, /Max-Age=0/i)
+  assert.equal(expired.headers.get('set-cookie'), null, 'business rejections cannot erase a possibly newer login cookie')
+
+  mode = 'success'
+  let releaseExpired!: () => void
+  const expiredSessionGate = new Promise<void>((resolve) => {
+    releaseExpired = resolve
+  })
+  const oldSessionRequest = call('/api/user/info', { headers: { Cookie: 'mando-session=expired-in-flight' } })
+  let newerLogin!: Response
+  try {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (requests.some(request => request.headers.authorization === 'expired-in-flight')) break
+      await delay(10)
+    }
+    assert.ok(requests.some(request => request.headers.authorization === 'expired-in-flight'), 'old session request must reach the backend before the new login')
+    newerLogin = await call('/api/user/register', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify({ type: 'email', accountId: 'fixture@example.test', password: 'fixture-only' }) })
+    assert.equal(newerLogin.status, 200)
+    assert.match(newerLogin.headers.get('set-cookie')!, /mando-session=test-raw-token/)
+  }
+  finally { releaseExpired() }
+  const rejectedOldSession = await oldSessionRequest
+  assert.equal((await rejectedOldSession.json()).code, -401)
+  assert.equal(rejectedOldSession.headers.get('set-cookie'), null, 'a late old-session response must preserve the newly issued cookie')
+  const currentSession = await call('/api/user/info', { headers: { Cookie: newerLogin.headers.get('set-cookie')!.split(';')[0]! } })
+  assert.equal((await currentSession.json()).data.id, 91)
+  assert.equal(requests.at(-1)!.headers.authorization, 'test-raw-token')
+
+  for (const [cookie, expectedToken] of [[auth, 'test-raw-token'], ['mando-session=other-account', 'other-account'], ['', undefined]] as const) {
+    const response = await call('/payment/orderQuery?orderId=fixture-order', { headers: { Cookie: cookie, Authorization: 'forged-browser-header' } })
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('cache-control')!, /private, no-store/)
+    assert.equal(requests.at(-1)!.headers.authorization, expectedToken, 'payment checks must use only the requesting session cookie, never caller-supplied Authorization')
+  }
+
+  const otherCookie = 'mando-session=other-account'
+  const otherSessionKey = createHash('sha256').update('other-account').digest('hex')
+  const guardedWrites = [
+    ['/api/comics/chapter/buy', { chapterId: 236974 }],
+    ['/payment/member', { memberId: 1, payName: 'Fixture' }],
+    ['/payment/coin', { coinId: 1, payName: 'Fixture' }],
+    ['/payment/subscription/cancel', { orderId: 'fixture-order' }],
+    ['/api/user/bindEmail', { verifyEmail: 'fixture@example.test', code: '123456' }],
+    ['/api/user/logout', undefined],
+    ['/api/comics/collect/save', { comicsId: 6376 }],
+    ['/api/comics/collect/del', { comicsId: [6376] }],
+    ['/api/comics/comment/save', { comicsId: 6376, score: 4 }],
+    ['/api/activity/signin/signin', undefined],
+  ] as const
+  for (const [path, body] of guardedWrites) {
+    for (const suppliedKey of [sessionKey, undefined]) {
+      const beforeMismatch = requests.length
+      const response = await call(path, {
+        method: 'POST',
+        headers: { 'Cookie': otherCookie, 'Origin': base, 'Content-Type': 'application/json', ...(suppliedKey ? { 'X-Mando-Session': suppliedKey } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      })
+      const rejection = await response.json()
+      assert.equal(rejection.code, -409, `${path}: a missing or stale page session must be rejected`)
+      assert.equal(rejection.requestRejected, true, 'only a rejection before forwarding proves the write was not sent')
+      assert.equal(response.headers.get('set-cookie'), null)
+      assert.equal(requests.length, beforeMismatch, `${path}: another tab's cookie must never cause the old tab's action to reach the backend`)
+    }
+    const response = await call(path, {
+      method: 'POST',
+      headers: { 'Cookie': otherCookie, 'X-Mando-Session': otherSessionKey, 'Origin': base, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    assert.equal((await response.json()).code, 0, `${path}: the current cookie and matching page session are accepted`)
+    assert.equal(requests.at(-1)!.headers.authorization, 'other-account')
+    assert.equal(requests.at(-1)!.headers['x-mando-session'], undefined, 'the browser fingerprint is not a backend credential')
+  }
+  const beforeSessionGuards = requests.length
+  const staleQuery = await call('/payment/orderQuery?orderId=fixture-order', { headers: { 'Cookie': otherCookie, 'X-Mando-Session': sessionKey } })
+  assert.equal((await staleQuery.json()).code, -409, 'a stale tab cannot inspect another account payment')
+  const identityWithoutCookie = await call('/api/comics/chapter/buy', { method: 'POST', headers: { 'X-Mando-Session': sessionKey, 'Origin': base, 'Content-Type': 'application/json' }, body: JSON.stringify({ chapterId: 236974 }) })
+  assert.equal((await identityWithoutCookie.json()).code, -401, 'the fingerprint alone grants no authentication')
+  for (const suppliedKey of [sessionKey, undefined]) {
+    const staleLogout = await fetch(`${base}/api/session`, { method: 'DELETE', headers: { Cookie: otherCookie, Origin: base, ...(suppliedKey ? { 'X-Mando-Session': suppliedKey } : {}) } })
+    const rejection = await staleLogout.json()
+    assert.equal(rejection.code, -409)
+    assert.equal(rejection.requestRejected, true)
+    assert.equal(staleLogout.headers.get('set-cookie'), null, 'an old tab cannot delete a newer login cookie')
+  }
+  assert.equal(requests.length, beforeSessionGuards)
+  const currentLogout = await fetch(`${base}/api/session`, { method: 'DELETE', headers: { 'Cookie': otherCookie, 'X-Mando-Session': otherSessionKey, 'Origin': base } })
+  assert.deepEqual(await currentLogout.json(), { authenticated: false, sessionKey: null })
+  assert.match(currentLogout.headers.get('set-cookie')!, /Max-Age=0/i)
+
+  mode = 'upstream-conflict'
+  const forwardedConflict = await call('/api/comics/chapter/buy', { method: 'POST', headers: { ...authHeaders, 'Origin': base, 'Content-Type': 'application/json' }, body: JSON.stringify({ chapterId: 236974 }) })
+  const conflict = await forwardedConflict.json()
+  assert.equal(conflict.code, -409)
+  assert.equal(conflict.requestRejected, undefined, 'upstream errors cannot claim a purchase was never forwarded')
+
+  mode = 'chapter-locked'
+  assert.equal((await (await call('/api/comics/chapter/details?chapterId=236974', { headers: { Cookie: auth } })).json()).code, -101)
+  mode = 'insufficient-coins'
+  assert.equal((await (await call('/api/comics/chapter/buy', { method: 'POST', headers: { ...authHeaders, 'Origin': base, 'Content-Type': 'application/json' }, body: JSON.stringify({ chapterId: 236974 }) })).json()).code, -102)
+
   mode = 'sql-error'
   assert.doesNotMatch(await (await call('/api/comics/genre')).text(), /SQL secret/)
   mode = 'html'
   assert.equal((await call('/api/comics/genre')).status, 502)
   mode = 'http-error'
-  const failuresBefore = requests.length
-  assert.equal((await call('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 502)
-  assert.equal(requests.length - failuresBefore, 1, 'writes must never retry automatically')
+  for (const [path, body] of [
+    ['/api/feedback', {}],
+    ['/api/comics/chapter/buy', { chapterId: 236974 }],
+    ['/payment/member', { memberId: 1, payName: 'Fixture' }],
+    ['/payment/coin', { coinId: 1, payName: 'Fixture' }],
+  ] as const) {
+    const failuresBefore = requests.length
+    assert.equal((await call(path, { method: 'POST', headers: { ...authHeaders, 'Origin': base, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status, 502)
+    assert.equal(requests.length - failuresBefore, 1, `${path}: writes must never retry automatically`)
+  }
 
   // Hold all upstream responses. Each independent request must start before
   // any response is released, so serial SSR waterfalls cannot pass this check.
   mode = 'render'
-  for (const [page, expected] of [
-    ['/', ['/api/comics/init', '/api/comics/list', '/api/comics/rank']],
-    ['/genres', ['/api/comics/genre', '/api/comics/list']],
+  const catalogPagesStart = requests.length
+  for (const [page, authenticated, expected] of [
+    ['/', false, ['/api/comics/init', '/api/comics/list', '/api/comics/rank']],
+    ['/genres', false, ['/api/comics/init', '/api/comics/list']],
+    ['/', true, ['/api/user/info', '/api/comics/init', '/api/comics/list', '/api/comics/rank']],
   ] as const) {
+    renderInitUnavailable = page === '/'
     let release!: () => void
     catalogGate = new Promise<void>((resolve) => {
       release = resolve
     })
     const start = requests.length
-    const rendered = fetch(`${base}${page}`)
+    const rendered = fetch(`${base}${page}`, { headers: authenticated ? { Cookie: 'mando-session=ssr-account-fixture' } : {} })
     try {
       for (let attempt = 0; attempt < 200; attempt++) {
         if (expected.every(path => requests.slice(start).some(req => req.url.startsWith(`/comics-project${path}?`)))) break
@@ -241,21 +484,45 @@ test('production proxy preserves the API contract and isolates user sessions', {
     assert.equal(response.status, 200)
     assert.match(await response.text(), /Fixture Comic/)
     assert.equal(requests.slice(start).filter(req => req.url.startsWith('/comics-project/api/comics/list?')).length, 1, 'resolving genre labels must not restart the same list')
+    for (const path of expected) {
+      const matching = requests.slice(start).filter(req => req.url.startsWith(`/comics-project${path}?`))
+      assert.equal(matching.length, 1, `${page}: preloading must not duplicate ${path}`)
+      assert.equal(matching[0]!.headers.authorization, authenticated ? 'ssr-account-fixture' : undefined, 'each SSR request keeps its own authentication context')
+    }
   }
+  renderInitUnavailable = false
+  const namedGenreStart = requests.length
   const namedGenre = await fetch(`${base}/genres?genre=Romance`)
   assert.match(await namedGenre.text(), /Fixture Comic/)
   const filteredList = requests.findLast(req => req.url.startsWith('/comics-project/api/comics/list?'))!
   assert.equal(new URL(filteredList.url, 'http://fixture').searchParams.get('searchGenre'), '1')
   assert.equal(new URL(filteredList.url, 'http://fixture').searchParams.get('page'), '1')
   assert.equal(new URL(filteredList.url, 'http://fixture').searchParams.get('pageSize'), '21')
+  assert.equal(requests.slice(namedGenreStart).filter(req => req.url.includes('/comics/init?')).length, 1, 'genre labels and name-to-ID lookup share one initialization')
   const genresHtml = await (await fetch(`${base}/genres`)).text()
   assert.match(genresHtml, /data-testid="infinite-loader"/, 'genres renders the scroll loading boundary')
   assert.doesNotMatch(genresHtml, /aria-label="Pages"/, 'genres must not render page navigation buttons')
+  assert.match(genresHtml, /Romance/, 'category labels come from data.genre in initialization')
+  assert.equal(requests.slice(catalogPagesStart).filter(req => req.url.includes('/comics/genre?')).length, 0, 'catalog pages never request the separate genre endpoint')
 
   mode = 'home-layouts'
   const configuredHome = await fetch(`${base}/`)
   const html = await configuredHome.text()
   assert.equal(configuredHome.status, 200)
+  assert.deepEqual([...html.matchAll(/data-home-tab="([^"]+)"/g)].map(match => match[1]), ['10', '3', '4'])
+  assert.equal([...html.matchAll(/<button[^>]*data-home-tab=/g)].length, 3, 'home tabs switch local state using buttons')
+  assert.doesNotMatch(html, /href="\/\?tab=/, 'home tabs must not generate query-string navigation')
+  const homeMarkup = html.match(/<main\b[\s\S]*?<\/main>/)![0]
+  assert.doesNotMatch(homeMarkup, /Manhwa Only Comic/, 'inactive groups must not be mixed into the first tab')
+  const manhwaMarkup = (await (await fetch(`${base}/?tab=3`)).text()).match(/<main\b[\s\S]*?<\/main>/)![0]
+  assert.match(manhwaMarkup, /Manhwa Only Comic/)
+  assert.doesNotMatch(manhwaMarkup, /Layout Comic|Actual Rank Comic/)
+  assert.deepEqual([...manhwaMarkup.matchAll(/data-home-module="([^"]+)"/g)].map(match => match[1]), ['3-30'])
+  const emptyGroupMarkup = (await (await fetch(`${base}/?tab=4`)).text()).match(/<main\b[\s\S]*?<\/main>/)![0]
+  assert.match(emptyGroupMarkup, /No comics yet/)
+  assert.doesNotMatch(emptyGroupMarkup, /data-home-module=/)
+  const invalidTabMarkup = (await (await fetch(`${base}/?tab=removed`)).text()).match(/<main\b[\s\S]*?<\/main>/)![0]
+  assert.match(invalidTabMarkup, /data-home-module="10-1"/)
   const initRequest = requests.findLast(req => req.url.startsWith('/comics-project/api/comics/init?'))!
   assert.equal(initRequest.method, 'GET', 'homepage initialization must use GET upstream')
   assert.equal(new URL(initRequest.url, 'http://fixture').searchParams.get('isWeb'), '1')
@@ -264,8 +531,12 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.match(html, /aria-label="Featured 4"/, 'carousel must use all four comics from its own module')
   assert.match(html, /home-module-description/)
   assert.match(html, /home-wide-rail/)
+  assert.match(homeMarkup, /href="\/more\/10-2"/, 'each See all link targets its own module')
+  assert.doesNotMatch(homeMarkup, /href="\/more\/10-3"/, 'more=0 hides See all')
+  assert.doesNotMatch(homeMarkup, /href="\/more\/10-5"/, 'missing more does not implicitly enable See all')
+  assert.match(homeMarkup, /data-home-module="10-3"/, 'a disabled more link does not hide module content')
   assert.match(html, /Actual Rank Comic/)
-  assert.doesNotMatch(html, /Wrong init rank content/)
+  assert.doesNotMatch(homeMarkup, /Wrong init rank content/, 'rendered rankings must not use the raw initialization cards retained in hydration state')
   assert.equal([...html.matchAll(/data-home-source="rank"/g)].length, 1, 'ranking appears only in its configured module')
   assert.equal([...html.matchAll(/data-home-source="week"/g)].length, 1, 'weekly data appears only in its configured module')
   assert.deepEqual([...html.matchAll(/data-week-day="(\d)"/g)].map(match => match[1]), ['1', '2', '3', '4', '5', '6', '7'])
@@ -273,6 +544,20 @@ test('production proxy preserves the API contract and isolates user sessions', {
   const weeklyResponse = await call('/api/comics/week')
   assert.deepEqual((await weeklyResponse.json()).data, { monday: [{ id: 101, title: 'Monday Comic' }], tuesday: [{ id: 201, title: 'Tuesday Comic' }], wednesday: [], thursday: [], friday: [], saturday: [], sunday: [{ id: 701, title: 'Sunday Comic' }] }, 'one response supplies all weekday panels, including empty days')
   assert.equal(new URL(requests.at(-1)!.url, 'http://fixture').searchParams.has('week'), false, 'omitting week uses the documented all-week default')
+
+  const moreStart = requests.length
+  const moreResponse = await fetch(`${base}/more/10-2`)
+  assert.equal(moreResponse.status, 200)
+  const moreHtml = (await moreResponse.text()).match(/<main\b[\s\S]*?<\/main>/)![0]
+  assert.match(moreHtml, /No comics yet/, 'direct links without passed data do not fetch replacement content')
+  assert.doesNotMatch(moreHtml, /Layout Comic|Manhwa Only Comic|Actual Rank Comic/)
+  const rankMore = (await (await fetch(`${base}/more/10-4`)).text()).match(/<main\b[\s\S]*?<\/main>/)![0]
+  assert.match(rankMore, /No comics yet/)
+  assert.doesNotMatch(rankMore, /Wrong init rank content|Layout Comic/)
+  const missingMore = (await (await fetch(`${base}/more/missing`)).text()).match(/<main\b[\s\S]*?<\/main>/)![0]
+  assert.match(missingMore, /No comics yet/)
+  assert.doesNotMatch(missingMore, /data-home-collection=/)
+  assert.equal(requests.length, moreStart, 'more pages never request init, catalog, rank or week data')
 
   const detailStart = requests.length
   const detailResponse = await fetch(`${base}/comic/1`)

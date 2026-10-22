@@ -11,15 +11,22 @@ export function createRequestCache(limit = 40, now = Date.now) {
     if (running) return running as Promise<T>
 
     const request = Promise.resolve().then(load).then((value) => {
-      values.set(key, { value, expires: now() + ttl })
-      while (values.size > limit) values.delete(values.keys().next().value!)
+      if (pending.get(key) === request) {
+        values.set(key, { value, expires: now() + ttl })
+        while (values.size > limit) values.delete(values.keys().next().value!)
+      }
       return value
     }).finally(() => {
-      pending.delete(key)
+      if (pending.get(key) === request) pending.delete(key)
     })
     pending.set(key, request)
     return request
   }
 
-  return { read }
+  function invalidate(key: string) {
+    values.delete(key)
+    pending.delete(key)
+  }
+
+  return { read, invalidate }
 }

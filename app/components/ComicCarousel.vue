@@ -13,9 +13,11 @@ const hovering = ref(false)
 const focused = ref(false)
 const visible = ref(true)
 const inView = ref(true)
+const active = ref(true)
 const canAdvance = computed(
   () =>
     ready.value
+    && active.value
     && props.comics.length > 1
     && !paused.value
     && !hovering.value
@@ -35,7 +37,7 @@ function clearTimer() {
 function schedule() {
   clearTimer()
   if (!canAdvance.value) return
-  timer = setTimeout(() => select(current.value + 1), 5000)
+  timer = setTimeout(() => select(current.value + 1), 2500)
 }
 function select(index: number) {
   const count = props.comics.length
@@ -86,6 +88,15 @@ onBeforeUnmount(() => {
   motionPreference?.removeEventListener('change', motionChanged)
   document.removeEventListener('visibilitychange', visibilityChanged)
 })
+onActivated(() => {
+  active.value = true
+})
+onDeactivated(() => {
+  active.value = false
+  hovering.value = false
+  focused.value = false
+  clearTimer()
+})
 </script>
 
 <template>
@@ -98,27 +109,22 @@ onBeforeUnmount(() => {
     @focusin="focusIn"
     @focusout="focusOut"
   >
-    <Transition
-      name="hero"
-      mode="out-in"
+    <ComicLink
+      v-if="hero"
+      :key="hero.id"
+      :comic="hero"
     >
-      <ComicLink
-        v-if="hero"
-        :key="hero.id"
-        :comic="hero"
-      >
-        <ComicArt
-          :cover="hero.cover"
-          :title="hero.title"
-          :url="hero.bannerUrl || hero.coverUrl"
-        />
-        <div class="hero-caption">
-          <span class="status-pill">{{ t(hero.status === 'Completed' ? 'End' : 'Up') }}</span>
-          <h1>{{ hero.title }}</h1>
-          <p>{{ hero.genres.map((genre) => t(genre)).join(' · ') }}</p>
-        </div>
-      </ComicLink>
-    </Transition>
+      <ComicArt
+        :cover="hero.cover"
+        :title="hero.title"
+        :url="hero.bannerUrl || hero.coverUrl"
+      />
+      <div class="hero-caption">
+        <span class="status-pill">{{ t(hero.status === 'Completed' ? 'End' : 'Up') }}</span>
+        <h1>{{ hero.title }}</h1>
+        <p>{{ hero.genres.map((genre) => t(genre)).join(' · ') }}</p>
+      </div>
+    </ComicLink>
     <div
       v-if="comics.length > 1"
       class="hero-controls"

@@ -106,6 +106,7 @@ function wheel(event: WheelEvent) {
     </p>
     <template v-else>
       <ApiState
+        inline
         :pending="pending"
         :error="failure"
         @retry="refresh()"
@@ -117,7 +118,7 @@ function wheel(event: WheelEvent) {
         <button
           v-if="accessCode === -401"
           class="button primary"
-          @click="openSheet('login')"
+          @click="openSheet('login', { chapter: 1 })"
         >
           {{ t('Sign in') }}
         </button>

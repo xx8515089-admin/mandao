@@ -2,32 +2,50 @@
 import { useComicRepository } from '~/services/comics'
 import { validChapter } from '~/utils/catalog'
 import { contentError } from '~/utils/contentError'
-import { apiCode, apiMessage, apiId } from '~/utils/api'
+import { ApiError, apiCode, apiMessage } from '~/utils/api'
+import type { PaymentChapter } from '~/utils/paymentContinuation'
 import { createReadingTap } from '~/utils/readingTap'
-import type { PurchaseQuote } from '~/types/backend'
+import { readingHistoryComic } from '~/utils/library'
+import { loadReadingChapter } from '~/utils/readerChapter'
 
-const { t, locale } = useLocale()
-const { revision, loggedIn, balance } = useAccount()
-const api = useApi()
+const { t } = useLocale()
+const { loggedIn, balance, isMember, revision } = useAccount()
+const { automaticUnlock } = useAccountPreferences()
+const { confirmationRequired } = useSessionBinding()
+const { consumeChapter, prepareChapter } = usePayment()
+const { purchase } = useChapterPurchase()
 definePageMeta({ key: route => route.path })
 const route = useRoute()
 const readerId = useId()
 const repo = useComicRepository()
 const slug = computed(() => String(route.params.slug))
-const { data: comic, error: comicError, refresh: refreshComic } = await useAsyncData(
-  () => `reader-comic-${slug.value}`,
-  () => repo.get(slug.value),
-  { watch: [locale, revision] },
-)
-if (comicError.value || !comic.value)
-  throw createError(contentError(comicError.value, 'this comic'))
-const number = computed(() => validChapter(route.params.chapter, (comic.value?.chapters || 0)))
+const { history } = useLibrary()
+const saved = history.value[slug.value]
+const { data: detail, error: comicError, ensure: ensureComic, context } = useReaderComic(slug.value)
+const initialContext = context.value
+const comic = computed(() => detail.value || readingHistoryComic(slug.value, saved || { chapter: 1, updatedAt: '' }))
+const number = computed(() => validChapter(route.params.chapter, Number.MAX_SAFE_INTEGER))
 if (number.value === null) throw createError(contentError({ statusCode: 404 }, 'this chapter'))
-const { data: access, error, refresh: refreshChapter, status } = await useAsyncData(
-  () => `chapter-${slug.value}-${number.value}`,
+const chapterRequest = useAsyncData(
+  () => `chapter-${context.value}-${slug.value}-${number.value}`,
   async () => {
     try {
-      return { chapter: await repo.chapter(slug.value, number.value!, comic.value!), code: 0, message: '',
+      const resumed = consumeChapter(slug.value, number.value!)
+      if (resumed) {
+        await ensureComic()
+        // A verified payment may grant membership access, not chapter ownership.
+        return { chapter: resumed, code: 0, message: '' }
+      }
+      const savedId = context.value === initialContext && saved?.chapter === number.value ? saved.position?.chapterId : undefined
+      return { chapter: await loadReadingChapter(number.value!, savedId, ensureComic, async (id, position) => {
+        const listed = detail.value?.chapterList?.find(item => item.id === id)
+        // The directory already identifies a paid chapter. With auto unlock,
+        // buy first instead of requesting images just to receive a payment gate.
+        if (loggedIn.value && !isMember.value && automaticUnlock.value && listed && !listed.readable && listed.coins > 0) {
+          throw new ApiError('Unlock this chapter', -101)
+        }
+        return repo.chapterById(id, position)
+      }, detail.value), code: 0, message: '',
       }
     }
     catch (cause) {
@@ -35,59 +53,93 @@ const { data: access, error, refresh: refreshChapter, status } = await useAsyncD
       }
     }
   },
-  { watch: [locale, revision] },
+  { lazy: true },
 )
+const { data: access, error, refresh: refreshChapter, status } = chapterRequest
+// Client navigation renders immediately. SSR still includes the initial pages.
+if (import.meta.server) {
+  await chapterRequest
+  if (comicError.value || !detail.value) throw createError(contentError(comicError.value, 'this comic'))
+  if (!validChapter(number.value, detail.value.chapters)) throw createError(contentError({ statusCode: 404 }, 'this chapter'))
+}
 const chapter = computed(() => access.value?.chapter)
 const selectedChapter = computed(() => comic.value?.chapterList?.[(number.value || 1) - 1])
-const quote = ref<PurchaseQuote | null>(null)
 const purchasing = ref(false)
 const purchaseMessage = ref('')
-async function quoteChapter() {
-  if (!loggedIn.value) {
-    openSheet('login')
-    return
-  }
-  if (!selectedChapter.value || purchasing.value) return
+let purchaseActive = true
+onBeforeUnmount(() => {
+  purchaseActive = false
+})
+async function buyChapter() {
+  if (!loggedIn.value || isMember.value || purchasing.value) return
+  confirmationRequired.value = false
+  const origin = route.fullPath
+  const account = revision.value
+  const current = (cause?: unknown) => purchaseActive && route.fullPath === origin
+    && (revision.value === account || (apiCode(cause) === -401 && !loggedIn.value))
+  let target: PaymentChapter | undefined
   purchasing.value = true
   purchaseMessage.value = ''
   try {
-    quote.value = (await api<PurchaseQuote>('/api/comics/chapter/calculate', { query: { comicsId: slug.value, chapterIds: [selectedChapter.value.id] } })).data
-  }
-  catch (cause) { purchaseMessage.value = apiMessage(cause) }
-  finally { purchasing.value = false }
-}
-async function buyChapter() {
-  if (!quote.value || !selectedChapter.value || purchasing.value) return
-  purchasing.value = true
-  try {
-    await api('/api/comics/chapter/buy', { method: 'POST', body: { chapterId: apiId(selectedChapter.value.id) } })
-    quote.value = null
-    await refreshComic()
+    await ensureComic()
+    if (!current() || !selectedChapter.value) return
+    const selected = selectedChapter.value
+    target = { comicId: slug.value, chapterId: selected.id, position: number.value! }
+    if (isMember.value || selected.readable || selected.coins === 0) {
+      await refreshChapter()
+      return
+    }
+    // The purchase endpoint is authoritative, including when the cached balance is zero.
+    const result = await purchase(target)
+    if (!current()) return
+    if (result.individuallyPurchased) selected.readable = true
+    if (result.chapter) prepareChapter(target, result.chapter)
+    if (result.individuallyPurchased) void balance().catch(() => {})
     await refreshChapter()
-    await balance()
   }
   catch (cause) {
+    if (!current(cause)) return
     purchaseMessage.value = apiMessage(cause)
-    if (apiCode(cause) === -102) openSheet('coins')
-    if (apiCode(cause) === -401) openSheet('login')
+    if (apiCode(cause) === -102 && target) {
+      void balance().catch(() => {})
+      await openSheet('premium', { showRechargeTabs: false, resumeChapter: target })
+    }
+    if (apiCode(cause) === -401) openSheet('login', { chapter: number.value! })
   }
   finally { purchasing.value = false }
 }
-const { markRead } = useLibrary()
-const recorded = ref(false)
-function rememberChapter() {
-  if (!recorded.value && number.value) {
-    markRead(slug.value, number.value)
-    recorded.value = true
-  }
-}
-onMounted(() => {
-  if (chapter.value?.demo) rememberChapter()
-})
+const { restoreThrough, imageLoaded } = useReaderPosition(readerId, slug.value, number.value!, () => chapter.value, () => comic.value)
 const { dark, wide } = useReaderPreferences()
 const { openSheet, sheet } = useSheet()
+const { onChapterClick, openChapter, openingChapter, chapterNavigationError } = useChapterNavigation(() => comic.value, ensureComic)
 const controlsVisible = ref(true)
 const readingTap = createReadingTap()
+let readingScrollActive = false
+let readingScrollOrigin = 0
+function armReadingScroll() {
+  if (!readingScrollActive && !sheet.value) {
+    readingScrollOrigin = window.scrollY
+    readingScrollActive = true
+  }
+}
+function onReadingWheel() {
+  readingTap.cancel()
+  armReadingScroll()
+}
+function onReadingKey(event: KeyboardEvent) {
+  if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(event.key)) armReadingScroll()
+}
+function hideControlsOnScroll() {
+  if (!readingScrollActive || sheet.value || !chapter.value || (!chapter.value.demo && !chapter.value.pages.length)) return
+  const position = Math.max(0, window.scrollY)
+  if (position < readingScrollOrigin) readingScrollOrigin = position
+  if (position - readingScrollOrigin < 24) return
+  controlsVisible.value = false
+  readingScrollActive = false
+  readingTap.cancel()
+}
+onMounted(() => window.addEventListener('scroll', hideControlsOnScroll, { passive: true }))
+onBeforeUnmount(() => window.removeEventListener('scroll', hideControlsOnScroll))
 const interactiveSelector = 'a, button, input, select, textarea, [role="button"]'
 function readingPoint(event: PointerEvent) {
   return { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, scroll: window.scrollY }
@@ -98,6 +150,7 @@ function isReadingTarget(event: PointerEvent) {
 function startReadingTap(event: PointerEvent) {
   readingTap.cancel()
   if (event.isPrimary && event.button === 0 && !sheet.value && isReadingTarget(event)) {
+    armReadingScroll()
     readingTap.start(readingPoint(event))
   }
 }
@@ -105,19 +158,25 @@ function endReadingTap(event: PointerEvent) {
   if (readingTap.end(readingPoint(event)) && !sheet.value && isReadingTarget(event)) toggleControls()
 }
 function toggleControls() {
+  readingScrollActive = false
   if (!sheet.value) controlsVisible.value = !controlsVisible.value
 }
 watch([chapter, sheet], () => {
+  readingScrollActive = false
   readingTap.cancel()
   if (sheet.value || !chapter.value || (!chapter.value.demo && !chapter.value.pages.length)) controlsVisible.value = true
 })
-const { automaticUnlock } = useAccountPreferences()
 let automaticAttempted = false
-watch([access, automaticUnlock, loggedIn], async () => {
-  if (!import.meta.client || automaticAttempted || !automaticUnlock.value || !loggedIn.value || access.value?.code !== -101) return
+watch([access, automaticUnlock, loggedIn, isMember, sheet], async () => {
+  if (!automaticUnlock.value) automaticAttempted = false
+  if (!import.meta.client || confirmationRequired.value || isMember.value || sheet.value || automaticAttempted || !automaticUnlock.value || !loggedIn.value || access.value?.code !== -101) return
   automaticAttempted = true
-  await quoteChapter()
-  if (quote.value) await buyChapter()
+  await buyChapter()
+}, { immediate: true })
+watch(access, (value) => {
+  if (import.meta.client && !isMember.value && value?.code === -101 && !automaticUnlock.value && !sheet.value) {
+    void openSheet('unlock', { chapter: number.value! })
+  }
 }, { immediate: true })
 useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` })
 </script>
@@ -151,51 +210,37 @@ useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` }
         </button>
       </div>
     </header>
+    <ChapterNavigationFeedback
+      :pending="openingChapter"
+      :error="chapterNavigationError"
+      @dismiss="chapterNavigationError = ''"
+    />
     <ApiState
-      :pending="status === 'pending'"
+      :pending="status === 'pending' || status === 'idle' || purchasing"
+      :overlay="purchasing"
       :error="error"
       @retry="refreshChapter()"
     />
     <section
-      v-if="!chapter && status !== 'pending'"
+      v-if="!chapter && status !== 'pending' && status !== 'idle' && !purchasing"
       class="empty-state"
     >
-      <h2>{{ t(access?.code === -401 ? 'Sign in to read this chapter' : access?.code === -101 ? 'Unlock this chapter' : 'Chapter unavailable') }}</h2>
+      <h2>{{ t(access?.code === -401 ? 'Sign in to read this chapter' : access?.code === -101 && !isMember ? 'Unlock this chapter' : 'Chapter unavailable') }}</h2>
       <p>{{ access?.message }}</p>
       <button
         v-if="access?.code === -401"
         class="button primary"
-        @click="openSheet('login')"
+        @click="openSheet('login', { chapter: number! })"
       >
         {{ t('Sign in') }}
       </button>
-      <template v-else-if="access?.code === -101">
-        <p v-if="quote">
-          {{ quote.consume_icon_amount }} {{ t('Coins') }}
-        </p>
+      <template v-else-if="access?.code === -101 && !isMember">
         <button
-          v-if="!quote"
           class="button primary"
           :disabled="purchasing"
-          @click="quoteChapter"
+          @click="automaticUnlock ? buyChapter() : openSheet('unlock', { chapter: number! })"
         >
-          {{ t('View unlock price') }}
-        </button>
-        <button
-          v-else
-          class="button primary"
-          :disabled="purchasing"
-          @click="buyChapter"
-        >
-          {{ t('Confirm unlock') }}
-        </button>
-        <button
-          v-if="quote"
-          class="button outline"
-          :disabled="purchasing"
-          @click="quote = null"
-        >
-          {{ t('Cancel') }}
+          {{ t('Unlock and read') }}
         </button>
       </template>
       <button
@@ -232,9 +277,10 @@ useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` }
         @pointerup="endReadingTap"
         @pointercancel="readingTap.cancel"
         @pointerleave="readingTap.cancel"
-        @wheel.passive="readingTap.cancel"
+        @wheel.passive="onReadingWheel"
         @dragstart="readingTap.cancel"
         @contextmenu="readingTap.cancel"
+        @keydown.self="onReadingKey"
         @keydown.enter.self.prevent="toggleControls"
         @keydown.space.self.prevent="toggleControls"
       >
@@ -277,9 +323,10 @@ useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` }
             v-for="(page, index) in chapter.pages"
             :key="`${number}-${index}-${page}`"
             :src="page"
+            :data-reader-page="index"
             :alt="t(`Ch. ${number}，Ch. ${index + 1} page`)"
-            :eager="index < 2"
-            @loaded="rememberChapter"
+            :eager="index < 2 || index <= restoreThrough"
+            @loaded="imageLoaded"
           />
           <div
             v-if="!chapter.pages.length"
@@ -313,7 +360,8 @@ useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` }
       v-if="chapter && (chapter.demo || chapter.pages.length) && number < comic.chapters"
       :content-id="readerId"
       :next-to="`/read/${comic.id}/${number + 1}`"
-      :enabled="!sheet && status !== 'pending'"
+      :open-next="() => openChapter(number! + 1)"
+      :enabled="!sheet && status !== 'pending' && !openingChapter"
       @pulling="readingTap.cancel"
     />
     <ReaderScrollHandle
@@ -332,6 +380,7 @@ useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` }
         v-if="number > 1"
         :to="`/read/${comic.id}/${number - 1}`"
         :aria-label="t('Previous chapter')"
+        @click.capture="onChapterClick($event, number - 1)"
       >
         <AppIcon name="ArrowLeft" />{{ t('Previous') }}
       </NuxtLink>
@@ -346,6 +395,7 @@ useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` }
         v-if="number < comic.chapters"
         :to="`/read/${comic.id}/${number + 1}`"
         :aria-label="t('Next chapter')"
+        @click.capture="onChapterClick($event, number + 1)"
       >
         {{ t('Next') }}<AppIcon name="ArrowRight" />
       </NuxtLink>

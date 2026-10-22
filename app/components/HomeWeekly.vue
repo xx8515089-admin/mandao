@@ -45,6 +45,7 @@ const weekdays = computed(() => WEEK_DAYS.map((day) => {
       aria-live="polite"
     >
       <ApiState
+        inline
         :pending="pending"
         :error="error"
         @retry="emit('retry')"

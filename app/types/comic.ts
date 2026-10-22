@@ -1,5 +1,6 @@
 export type Genre = string
 export interface ChapterSummary {
+  requiresLogin?: boolean
   id: string
   number: number
   title: string
@@ -45,4 +46,13 @@ export interface Chapter {
 export interface ReadingProgress {
   chapter: number
   updatedAt: string
+  position?: ReadingPosition
+  comic?: Pick<Comic, 'title' | 'cover' | 'coverUrl' | 'genres' | 'status'> & Partial<Pick<Comic, 'chapters'>>
+}
+export interface ReadingPosition {
+  chapterId?: string
+  scrollY: number
+  pageIndex?: number
+  pageOffset?: number
+  percent?: number
 }

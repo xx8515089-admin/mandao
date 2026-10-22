@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "MANDO — Comics & Stories",
+  "short_name": "MANDO",
+  "description": "Discover your next great read and pick up where you left off.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#121315",
+  "theme_color": "#121315",
+  "categories": ["books", "entertainment"],
+  "icons": [
+    { "src": "/icons/pwa-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/pwa-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Library", "url": "/bookshelf", "icons": [{ "src": "/icons/pwa-192.png", "sizes": "192x192" }] },
+    { "name": "Discover", "url": "/", "icons": [{ "src": "/icons/pwa-192.png", "sizes": "192x192" }] }
+  ]
+}

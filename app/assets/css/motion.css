@@ -26,7 +26,7 @@
   .recharge-plans label,
   .text-link,
   .section-tabs button,
-  .home-tabs a
+  .home-tabs button
 ) {
   transition:
     transform var(--motion-fast) var(--ease-out),
@@ -79,7 +79,7 @@
   transition: transform var(--motion-normal) var(--ease-out);
 }
 .section-tabs button::after,
-.home-tabs a::after {
+.home-tabs button::after {
   transition:
     transform var(--motion-normal) var(--ease-out),
     opacity var(--motion-fast) ease;
@@ -88,22 +88,6 @@
   transition:
     width var(--motion-normal) var(--ease-out),
     background-color var(--motion-fast) ease;
-}
-.explore-search,
-.reader-search,
-.sheet-form input,
-.sheet-form textarea,
-.feedback-form textarea,
-.profile-form input,
-.profile-form textarea {
-  transition:
-    border-color var(--motion-fast) ease,
-    box-shadow var(--motion-fast) ease;
-}
-.explore-search:focus-within,
-.reader-search:focus-within {
-  border-color: var(--orange);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .rating-stars button[aria-pressed='true'] svg,
 .detail-save[aria-pressed='true'] svg {
@@ -148,21 +132,13 @@
   transform: translateY(-2px);
 }
 
-/* Fade pages without transforming their fixed reading controls. */
-.page-enter-active,
-.hero-enter-active {
-  transition: opacity var(--motion-normal) ease;
+/* Animate new content without retaining outgoing nodes across navigation. */
+.hero-card > a {
+  animation: hero-in var(--motion-normal) ease;
 }
-.page-leave-active,
-.hero-leave-active {
-  transition: opacity 120ms ease;
-  pointer-events: none;
-}
-.page-enter-from,
-.page-leave-to,
-.hero-enter-from,
-.hero-leave-to {
-  opacity: 0;
+@keyframes hero-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .app-sheet[open] {
@@ -184,21 +160,8 @@
 .app-sheet[open].sheet-centered.is-closing {
   animation: dialog-out 180ms ease both;
 }
-.sheet-content-enter-active {
-  transition:
-    opacity 180ms ease,
-    transform 180ms var(--ease-out);
-}
-.sheet-content-leave-active {
-  transition: opacity 90ms ease;
-  pointer-events: none;
-}
-.sheet-content-enter-from {
-  opacity: 0;
-  transform: translateY(8px);
-}
-.sheet-content-leave-to {
-  opacity: 0;
+.sheet-body {
+  animation: content-in 180ms var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {

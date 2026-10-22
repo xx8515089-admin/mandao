@@ -1,5 +1,5 @@
 import type { Comic as ApiComic, Home } from '../types/backend.ts'
-import type { HomeLayout, HomeModule, HomeSource, HomeWeekDay, WeekDay } from '../types/home.ts'
+import type { HomeGroup, HomeLayout, HomeModule, HomeSource, HomeWeekDay, WeekDay } from '../types/home.ts'
 import { mapComic } from './backendMapping.ts'
 
 // Frontend presentation mapping. Keep layout decisions here, not in API handlers.
@@ -52,11 +52,24 @@ export function mapHomeModules(groups: Home['init']): HomeModule[] {
     style: normalizeHomeStyle(module.style),
     title: module.title?.trim() || '',
     groupTitle: group.title?.trim() || '',
+    canSeeAll: module.more === 1,
     // Resolve from the module title before considering the group's display title.
     layout: resolveHomeLayout(module.style, module.title),
     source: resolveHomeSource(module.style),
     comics: resolveHomeSource(module.style) === 'init' ? (module.comics || []).map(mapComic) : [],
   })))
+}
+
+export function mapHomeGroups(groups: Home['init']): HomeGroup[] {
+  return (groups || []).map((group, index) => ({
+    id: String(group.id ?? `group-${index}`),
+    title: group.title?.trim() || 'Discover',
+    modules: mapHomeModules([{ ...group, id: group.id ?? index }]),
+  }))
+}
+
+export function selectHomeGroup(groups: HomeGroup[], id: unknown): HomeGroup | undefined {
+  return groups.find(group => group.id === id) || groups[0]
 }
 
 export function orderHomeModules(modules: HomeModule[]): HomeModule[] {

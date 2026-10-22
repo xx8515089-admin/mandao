@@ -3,16 +3,15 @@ import { useComicRepository } from '~/services/comics'
 
 definePageMeta({ alias: '/community' })
 const { t, locale } = useLocale()
-const { revision } = useAccount()
 const repo = useComicRepository()
 const {
   data: all,
   status,
   error,
   refresh,
-} = await useAsyncData('featured-comics', () => repo.home(), { watch: [locale, revision] })
-const picks = computed(() => all.value?.modules.flatMap(m => m.comics) || [])
-const { data: trending, error: rankError, refresh: refreshRank } = await useAsyncData('featured-rank', () => repo.rank(), { watch: [locale, revision] })
+} = await useAsyncData('featured-comics', () => repo.home(), { watch: [locale], lazy: true })
+const picks = computed(() => all.value?.groups.flatMap(group => group.modules.flatMap(m => m.comics)) || [])
+const { data: trending, error: rankError, refresh: refreshRank } = await useAsyncData('featured-rank', () => repo.rank(), { watch: [locale], lazy: true })
 useSeoMeta({ title: 'Featured · MANDO' })
 </script>
 
@@ -26,19 +25,11 @@ useSeoMeta({ title: 'Featured · MANDO' })
         :aria-label="t('Search comics')"
       ><AppIcon name="Search" /></NuxtLink>
     </header>
-    <div class="home-tabs">
-      <NuxtLink to="/">{{ t('Discover') }}</NuxtLink><NuxtLink
-        to="/featured"
-        class="active"
-      >{{ t('Featured') }}</NuxtLink>
-    </div>
-    <div
+    <HomeTabs :groups="all?.groups || []" />
+    <ApiState
       v-if="status === 'pending'"
-      class="empty-state"
-      role="status"
-    >
-      {{ t('Loading comics…') }}
-    </div>
+      pending
+    />
     <div
       v-else-if="error"
       class="empty-state"

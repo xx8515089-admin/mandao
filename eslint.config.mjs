@@ -13,4 +13,8 @@ export default withNuxt(
     files: ['app/components/**/*.vue'],
     rules: { 'vue/multi-word-component-names': 'error' },
   },
+  {
+    files: ['pwa/**/*.js'],
+    rules: { '@typescript-eslint/no-unused-vars': 'off', 'no-unused-vars': 'error' },
+  },
 )

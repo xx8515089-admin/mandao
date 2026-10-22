@@ -1,0 +1,16 @@
+{
+  "generator": "Built-in image_gen",
+  "assets": [
+    {
+      "path": "public/illustrations/premium-reading.webp",
+      "prompt": "Use case: stylized-concept. Asset type: transparent illustration for the right side of a premium membership card in a dark comic-reading mobile app. Primary request: a beautifully art-directed 3D editorial illustration of an open coral-orange comic book with thick ivory paper, a softly polished champagne-gold crown floating above the book, and three golden coins nestled beside it. A few tiny four-point sparkles. Cohesive collectible toy-like forms with sophisticated satin-metal highlights, beveled edges, soft dimensional shadows, warm amber and apricot accents, no plastic glare. Composition: a single compact cohesive arrangement, three-quarter view, square canvas, centered, fills 85% of canvas, fully visible with breathing room, legible at 140px. Isolated on genuinely transparent background with preserved alpha; no background plane, no dark rectangle, no diffuse opaque halo. No letters, text, numbers, currency symbols, logos, watermark, UI, humans. High-end calm premium feeling, strong readable silhouette.",
+      "size": "480x480"
+    },
+    {
+      "path": "public/illustrations/coin-balance.webp",
+      "prompt": "Use case: stylized-concept. Asset type: premium virtual coin balance illustration in a mobile comic reading app. Primary request: one compact small stack of three thick champagne-gold coins, with one additional upright coin leaning against the stack, embossed with a single simple four-point star. Sophisticated 3D editorial toy-like illustration, rounded beveled edges, warm honey-gold side faces, softly polished metallic cream highlights, apricot reflected light. Very clear silhouette and sparse details legible at 56px; front three-quarter view, centered and filling 85 percent of square canvas, all coins visible. Isolated on a genuinely transparent background with preserved alpha and tight subtle contact shadows, no opaque background or floor, no diffuse halo. No crown, book, text, lettering, digits, currency symbols, watermark, UI. Calm luxury, visually consistent with a golden crown and coral book membership illustration.",
+      "size": "160x160"
+    }
+  ],
+  "processing": "Converted to WebP at quality 85 with the generated transparent alpha preserved."
+}

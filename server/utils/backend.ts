@@ -1,11 +1,26 @@
 export const sessionCookie = 'mando-session'
 
+export const sessionBoundMutations = new Set([
+  'api/user/bindEmail',
+  'api/user/logout',
+  'api/comics/chapter/buy',
+  'api/comics/collect/save',
+  'api/comics/collect/del',
+  'api/comics/comment/save',
+  'api/activity/signin/signin',
+  'payment/coin',
+  'payment/member',
+  'payment/subscription/cancel',
+])
+
 // Only routes used by this Web application are exposed through the proxy.
 export const backendRoutes: Record<string, 'GET' | 'POST'> = {
   'api/user/register': 'POST',
+  'api/user/queryExist': 'POST',
   'api/user/sendVerifyCode': 'POST',
   'api/user/resetEmailPassword': 'POST',
   'api/user/bindEmail': 'POST',
+  'api/user/logout': 'POST',
   'api/user/info': 'GET',
   'api/user/balance': 'GET',
   'api/comics/init': 'GET',
@@ -25,6 +40,7 @@ export const backendRoutes: Record<string, 'GET' | 'POST'> = {
   'api/comics/purchased': 'GET',
   'api/feedback': 'POST',
   'api/comics/comment/save': 'POST',
+  'api/comics/comment/list': 'GET',
   'payment/payWay/list': 'GET',
   'payment/coin/price/list': 'GET',
   'payment/subscription/price/list': 'GET',

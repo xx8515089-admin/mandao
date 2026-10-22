@@ -4,8 +4,10 @@ const props = defineProps<{
   title: string
   back?: boolean
   tall?: boolean
+  recharge?: boolean
   centered?: boolean
   titleInContent?: boolean
+  hideClose?: boolean
   contentKey?: string
 }>()
 const emit = defineEmits<{ close: [], closed: [], back: [] }>()
@@ -18,15 +20,18 @@ const closing = ref(false)
 let revision = 0
 let previousFocus: HTMLElement | null = null
 let previousOverflow = ''
+let scrollLocked = false
 function release() {
-  if (!import.meta.client) return
+  if (!import.meta.client || !scrollLocked) return
+  scrollLocked = false
   document.body.style.overflow = previousOverflow
   if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
   previousFocus = null
 }
 watch(
-  () => props.open,
-  async (open) => {
+  // An asynchronously loaded sheet can start open before its dialog is mounted.
+  [() => props.open, dialog],
+  async ([open]) => {
     const request = ++revision
     await nextTick()
     const element = dialog.value
@@ -36,6 +41,7 @@ watch(
       if (!element.open) {
         previousFocus = document.activeElement as HTMLElement
         previousOverflow = document.body.style.overflow
+        scrollLocked = true
         document.body.style.overflow = 'hidden'
         element.showModal()
         heading.value?.focus({ preventScroll: true })
@@ -45,7 +51,14 @@ watch(
       closing.value = true
       await nextTick()
       // Keep the native focus trap and scroll lock until the exit finishes.
-      await Promise.allSettled(element.getAnimations().map(animation => animation.finished))
+      // A paused/cancelled animation must never leave an invisible modal
+      // trapping all clicks. The longest exit animation is 220ms.
+      let closeTimer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        Promise.allSettled(element.getAnimations().map(animation => animation.finished)),
+        new Promise<void>((resolve) => { closeTimer = setTimeout(resolve, 300) }),
+      ])
+      clearTimeout(closeTimer)
       if (request !== revision || props.open) return
       element.close()
       closing.value = false
@@ -56,7 +69,8 @@ watch(
   { immediate: true },
 )
 watch(
-  () => props.title,
+  // A title can change while editing a form; only a different panel resets focus.
+  () => props.contentKey ?? props.title,
   async () => {
     await nextTick()
     if (!props.open || !dialog.value?.open) return
@@ -68,8 +82,8 @@ onBeforeUnmount(() => {
   revision++
   if (dialog.value?.open) {
     dialog.value.close()
-    release()
   }
+  release()
 })
 function backdrop(event: MouseEvent) {
   if (closing.value || event.target !== dialog.value) return
@@ -89,7 +103,7 @@ function backdrop(event: MouseEvent) {
     <dialog
       ref="dialog"
       class="app-sheet"
-      :class="{ 'sheet-tall': tall, 'sheet-centered': centered, 'sheet-title-in-content': titleInContent, 'is-closing': closing }"
+      :class="{ 'sheet-tall': tall, 'sheet-recharge': recharge, 'sheet-centered': centered, 'sheet-title-in-content': titleInContent, 'is-closing': closing }"
       :inert="closing"
       :aria-labelledby="titleId"
       @cancel.prevent="emit('close')"
@@ -118,6 +132,7 @@ function backdrop(event: MouseEvent) {
           {{ title }}
         </h2>
         <button
+          v-if="!hideClose"
           class="icon-button sheet-close"
           :aria-label="t('Close')"
           @click="emit('close')"
@@ -125,18 +140,13 @@ function backdrop(event: MouseEvent) {
           <AppIcon :name="centered ? 'X' : 'ChevronDown'" />
         </button>
       </header>
-      <Transition
-        name="sheet-content"
-        mode="out-in"
+      <div
+        :key="contentKey || title"
+        ref="body"
+        class="sheet-body"
       >
-        <div
-          :key="contentKey || title"
-          ref="body"
-          class="sheet-body"
-        >
-          <slot />
-        </div>
-      </Transition>
+        <slot />
+      </div>
     </dialog>
   </Teleport>
 </template>

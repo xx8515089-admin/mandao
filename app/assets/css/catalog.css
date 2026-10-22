@@ -1,3 +1,11 @@
+.home-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  margin-inline: -20px;
+  padding: env(safe-area-inset-top) 20px 18px;
+  background: var(--paper);
+}
 .discover-heading {
   display: flex;
   align-items: center;
@@ -5,7 +13,13 @@
   padding: 22px 0 10px;
 }
 .home-page .home-tabs {
-  margin-bottom: 18px;
+  margin-bottom: 0;
+}
+@media (max-width: 380px) {
+  .home-header {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
 }
 .hero-card {
   position: relative;
@@ -515,6 +529,7 @@
 .detail-hero {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
   gap: 18px;
 }
 .detail-cover {
@@ -522,12 +537,20 @@
   border-radius: 12px;
   overflow: hidden;
 }
+.detail-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
 .detail-info h1 {
   font-size: 22px;
   font-weight: 500;
   letter-spacing: -0.6px;
   line-height: 1.25;
-  margin: 6px 0 10px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .detail-genres {
   display: flex;
@@ -540,7 +563,7 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  margin: 18px 0 15px;
+  margin: 0;
   color: #e8b767;
 }
 .detail-rating svg {

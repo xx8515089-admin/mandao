@@ -18,19 +18,21 @@ const request = useAsyncData(
 const { data: result, error, status, refresh } = request
 const detail = computed(() => result.value?.key === detailKey.value ? result.value.comic : undefined)
 const comic = computed(() => detail.value || preview.find(slug.value))
+const genres = computed(() => comic.value?.genres.filter(genre => genre.trim()) || [])
 const pending = computed(() => status.value === 'pending' || status.value === 'idle')
 if (import.meta.server) {
   await request
   if (error.value || !detail.value) throw createError(contentError(error.value, 'this comic'))
 }
-const { favorites, history, toggle, saving, error: saveError } = useLibrary()
+const { favorites, history, toggle, saving, hydrateCollected, error: saveError } = useLibrary()
 watch(detail, (value) => {
-  if (!repo.isMock && value) favorites.value = value.collected ? [...new Set([...favorites.value, value.id])] : favorites.value.filter(id => id !== value.id)
+  if (value) hydrateCollected(value.id, Boolean(value.collected))
 }, { immediate: true })
 const resume = computed(() =>
   detail.value ? resumeChapter(detail.value, history.value[detail.value.id]) : null,
 )
 const { openSheet } = useSheet()
+const { onChapterClick, isLocked, openingChapter, chapterNavigationError } = useChapterNavigation(() => comic.value)
 const detailTab = ref('Sneak Peek')
 const detailTabs = ['Sneak Peek', 'Episodes', 'More Like This']
 const {
@@ -62,6 +64,11 @@ useSeoMeta({
   <div
     class="page-container inner-page detail-page"
   >
+    <ChapterNavigationFeedback
+      :pending="openingChapter"
+      :error="chapterNavigationError"
+      @dismiss="chapterNavigationError = ''"
+    />
     <header class="detail-topline">
       <NuxtLink
         to="/"
@@ -70,10 +77,10 @@ useSeoMeta({
       ><AppIcon name="ArrowLeft" /></NuxtLink>
       <button
         class="icon-button"
-        :aria-label="t('Share comic')"
-        @click="openSheet('share')"
+        :aria-label="t('Comments')"
+        @click="openSheet('comments')"
       >
-        <AppIcon name="Share2" />
+        <AppIcon name="MessageSquare" />
       </button>
     </header>
     <ApiState
@@ -93,9 +100,12 @@ useSeoMeta({
         </div>
         <div class="detail-info">
           <h1>{{ comic.title }}</h1>
-          <div class="detail-genres">
+          <div
+            v-if="genres.length"
+            class="detail-genres"
+          >
             <NuxtLink
-              v-for="genre in comic.genres"
+              v-for="genre in genres"
               :key="genre"
               :to="{ path: '/explore', query: { genre: comic.genreIds?.[genre] || genre, genre_name: genre } }"
             >{{
@@ -119,6 +129,7 @@ useSeoMeta({
           <button
             class="button outline detail-save"
             :disabled="saving || !detail"
+            :aria-busy="saving"
             :aria-pressed="favorites.includes(comic.id)"
             @click="toggle(comic.id)"
           >
@@ -144,9 +155,11 @@ useSeoMeta({
         :to="`/account/characters?comic=${comic.id}`"
         class="text-link"
       >{{ t('AI Characters') }}</NuxtLink>
-      <p class="detail-description">
-        {{ comic.description }}
-      </p>
+      <ComicDescription
+        v-if="comic.description.trim()"
+        :key="comic.id"
+        :text="comic.description"
+      />
       <div
         class="section-tabs detail-tabs"
         role="group"
@@ -247,6 +260,7 @@ useSeoMeta({
             :to="'/read/' + comic.id + '/' + chapter.position"
             class="episode-card"
             :class="{ visited: history[comic.id] && chapter.position === resume }"
+            @click.capture="onChapterClick($event, chapter.position)"
           >
             <ComicArt
               :cover="repo.isMock ? comic.cover : -1"
@@ -262,7 +276,7 @@ useSeoMeta({
               >{{ date(chapter.date) }}</time>
             </div>
             <AppIcon
-              v-if="!chapter.readable"
+              v-if="isLocked(chapter)"
               name="Lock"
               :size="15"
             />
@@ -291,6 +305,7 @@ useSeoMeta({
           v-if="resume"
           :to="'/read/' + comic.id + '/' + resume"
           class="button primary"
+          @click.capture="onChapterClick($event, resume)"
         >{{ t(history[comic.id] ? 'Continue reading' : 'Start reading')
         }}<AppIcon
           name="ArrowRight"

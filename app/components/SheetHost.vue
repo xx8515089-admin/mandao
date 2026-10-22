@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { languageOptions, type Locale } from '~/locales/messages'
 import { apiMessage, apiId } from '~/utils/api'
-import { useComicRepository } from '~/services/comics'
-import type { Comic } from '~/types/comic'
+import { loginChapterTarget, loginReturnTo, unlockChapterPosition } from '~/utils/sheets'
+import { paymentChapter, type PaymentChapter } from '~/utils/paymentContinuation'
+import { emailAuthStage, validAuthEmail, validateAuthPassword, type EmailAuthStage, type UserExistVO } from '~/utils/emailAuth'
 
 const { sheet: requestedSheet, stack, openSheet, closeSheet, backSheet } = useSheet()
 // Preserve the outgoing panel while AppSheet plays its closing animation.
@@ -18,6 +19,50 @@ const { appearance, setAppearance, automaticUnlock, toggleUnlock } = useAccountP
 const { dark, wide } = useReaderPreferences()
 const { profile, save } = useProfile()
 const route = useRoute()
+const chapterLogin = shallowRef<{ comicId: string, position: number }>()
+watch([requestedSheet, () => route.path], () => {
+  chapterLogin.value = undefined
+})
+const { isMember } = useAccount()
+const { confirmationRequired } = useSessionBinding()
+const memberUnlock = computed(() => requestedSheet.value === 'unlock' && isMember.value)
+watch([memberUnlock, () => route.params.slug, () => route.query.unlockChapter], ([redirect]) => {
+  if (!redirect) return
+  if (confirmationRequired.value) {
+    closeSheet()
+    return
+  }
+  const position = unlockChapterPosition(route.query.unlockChapter)
+  if (position && route.params.slug) void navigateTo(`/read/${route.params.slug}/${position}`, { replace: true })
+  else closeSheet()
+}, { immediate: true })
+const unlockTarget = shallowRef<{ comicId: string, position?: number }>()
+const unlockBusy = ref(false)
+const rechargeBusy = ref(false)
+const rechargeKind = ref<'coin' | 'member'>('coin')
+const rechargeTabs = ref(false)
+const rechargeChapter = shallowRef<PaymentChapter>()
+const isRechargeSheet = computed(() => ['coins', 'premium', 'checkout'].includes(sheet.value || ''))
+watch(requestedSheet, (panel) => {
+  if (panel && ['coins', 'premium', 'checkout'].includes(panel)) {
+    rechargeKind.value = panel === 'premium' ? 'member' : 'coin'
+    rechargeTabs.value = route.query.rechargeTabs === '1'
+    rechargeChapter.value = paymentChapter({
+      comicId: route.query.rechargeComic, chapterId: route.query.rechargeChapter,
+      position: unlockChapterPosition(route.query.rechargePosition),
+    })
+  }
+  else rechargeBusy.value = false
+}, { immediate: true })
+watch([requestedSheet, () => route.params.slug, () => route.query.unlockChapter], ([panel]) => {
+  if (panel === 'unlock') {
+    unlockTarget.value = { comicId: String(route.params.slug || ''), position: unlockChapterPosition(route.query.unlockChapter) }
+  }
+  else unlockBusy.value = false
+}, { immediate: true })
+function dismissSheet() {
+  if (!unlockBusy.value && !rechargeBusy.value) closeSheet()
+}
 const titles = {
   'login': 'Hi!',
   'email': 'Sign in with email',
@@ -25,18 +70,24 @@ const titles = {
   'reset': 'Reset password',
   'language': 'Language',
   'appearance': 'Appearance',
-  'premium': 'Premium membership',
-  'coins': 'Get Coins',
-  'checkout': 'Order summary',
+  'premium': 'Recharge',
+  'coins': 'Recharge',
+  'checkout': 'Recharge',
   'feedback': 'Feedback',
   'category': 'Category',
   'profile': 'Edit profile',
   'chapters': 'Chapters',
+  'unlock': 'Unlock and read',
   'reader-settings': 'Reading settings',
   'share': 'Share comic',
   'rating': 'Rate this comic',
+  'comments': 'Comments',
 }
-const title = computed(() => (sheet.value ? t(titles[sheet.value]) : ''))
+const isAuthSheet = computed(() => ['email', 'register', 'reset'].includes(sheet.value || ''))
+const authStage = ref<EmailAuthStage>('email')
+const title = computed(() => isAuthSheet.value
+  ? t(authStage.value === 'reset' ? 'Reset password' : authStage.value === 'register' ? 'Create account' : 'Sign in with email')
+  : (sheet.value ? t(titles[sheet.value]) : ''))
 const email = ref('')
 const rating = ref(0)
 const password = ref('')
@@ -50,36 +101,7 @@ const colors = [
   { value: '#64c4a4', label: 'Green' },
   { value: '#64a9ed', label: 'Blue' },
 ]
-const reversed = ref(false)
-const chapterComic = ref<Comic | null>(null)
-const chapterLoading = ref(false)
-const chapterError = ref(false)
-const repo = useComicRepository()
 const comicPreview = useComicPreview()
-let chapterRequest = 0
-async function loadChapters() {
-  const request = ++chapterRequest
-  chapterLoading.value = true
-  chapterError.value = false
-  chapterComic.value = null
-  try {
-    const result = await repo.get(String(route.params.slug || ''))
-    if (request === chapterRequest) {
-      chapterComic.value = result || null
-      chapterError.value = !result
-    }
-  }
-  catch {
-    if (request === chapterRequest) chapterError.value = true
-  }
-  finally {
-    if (request === chapterRequest) chapterLoading.value = false
-  }
-}
-const chapters = computed(() => {
-  const entries = (chapterComic.value?.chapterList || []).map((chapter, index) => ({ ...chapter, position: index + 1 }))
-  return reversed.value ? entries.reverse() : entries
-})
 const shareUrl = computed(() =>
   import.meta.client ? `${window.location.origin}${route.path}` : '',
 )
@@ -107,62 +129,138 @@ watch(
     if (!value) {
       password.value = ''
       email.value = ''
-      chapterRequest++
     }
     if (value === 'profile') {
       resetProfileForm()
     }
-    if (value === 'chapters') loadChapters()
   },
   { immediate: true },
 )
 const api = useApi()
-const { login, loggedIn, logout } = useAccount()
+const { login, loggedIn } = useAccount()
 const busy = ref(false)
+const authBusy = ref(false)
 const verifyCode = ref('')
-const codeCooldown = ref(false)
-let codeTimer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(codeTimer))
+const codeDeadlines = new Map<string, number>()
+const codeCooldown = ref(0)
+let codeTimer: ReturnType<typeof setInterval> | undefined
+let authRun = 0
+function updateCodeCooldown() {
+  codeCooldown.value = Math.max(0, Math.ceil(((codeDeadlines.get(email.value.trim()) || 0) - Date.now()) / 1000))
+  if (!codeCooldown.value) clearInterval(codeTimer)
+}
+function trackCodeCooldown() {
+  clearInterval(codeTimer)
+  updateCodeCooldown()
+  if (codeCooldown.value) codeTimer = setInterval(updateCodeCooldown, 1000)
+}
+function resetAuthStage() {
+  authRun++
+  authBusy.value = false
+  password.value = ''
+  verifyCode.value = ''
+  message.value = ''
+  authStage.value = requestedSheet.value === 'reset' ? 'reset' : 'email'
+  clearInterval(codeTimer)
+  if (['email', 'register', 'reset'].includes(requestedSheet.value || '')) trackCodeCooldown()
+}
+watch(requestedSheet, () => resetAuthStage(), { immediate: true, flush: 'sync' })
+watch(email, () => resetAuthStage(), { flush: 'sync' })
+onBeforeUnmount(() => {
+  authRun++
+  clearInterval(codeTimer)
+})
+function authBack() {
+  if (unlockBusy.value || rechargeBusy.value) return
+  if (isAuthSheet.value && authStage.value !== 'email' && sheet.value !== 'reset') resetAuthStage()
+  else backSheet()
+}
+function forgotPassword() {
+  password.value = ''
+  verifyCode.value = ''
+  message.value = ''
+  authStage.value = 'reset'
+}
+async function completeLogin() {
+  if (!loggedIn.value || chapterLogin.value) return
+  const destination = loginReturnTo(route.query.loginReturnTo)
+  if (loggedIn.value && destination) {
+    await navigateTo(destination, { replace: true })
+    return
+  }
+  const chapter = loginChapterTarget(route.path, route.query.loginChapter
+    ?? (stack.value.includes('unlock') ? route.query.unlockChapter : undefined))
+  if (chapter) {
+    // Keep auth open while resolving the signed-in account's chapter access.
+    // Its continuation replaces auth with unlock/recharge or enters the reader.
+    chapterLogin.value = chapter
+    return
+  }
+  const returnIndex = stack.value.findLastIndex(item => item === 'comments' || item === 'unlock')
+  if (returnIndex >= 0) {
+    await navigateTo({ path: route.path, query: { ...route.query, sheet: stack.value.slice(0, returnIndex + 1).join('.') } }, { replace: true })
+  }
+  else closeSheet()
+}
 async function authSubmit() {
-  if (busy.value) return
-  busy.value = true
+  if (authBusy.value) return
+  const address = email.value.trim()
+  if (!validAuthEmail(address)) {
+    message.value = 'Please enter a valid email address.'
+    return
+  }
+  const run = ++authRun
+  authBusy.value = true
   message.value = ''
   try {
-    if (sheet.value === 'reset') {
-      await api('/api/user/resetEmailPassword', { method: 'POST', body: { email: email.value.trim(), code: verifyCode.value, password: password.value } })
-      await logout()
-      message.value = 'Password reset. Please sign in again.'
-      openSheet('email')
+    if (authStage.value === 'email') {
+      const result = await api<UserExistVO>('/api/user/queryExist', { method: 'POST', body: { email: address } })
+      if (run !== authRun) return
+      authStage.value = emailAuthStage(result.data)
+      return
     }
-    else {
-      await login(email.value, password.value)
-      closeSheet()
+    validateAuthPassword(password.value)
+    if (authStage.value === 'reset') {
+      if (!/^\d{6}$/.test(verifyCode.value.trim())) throw new Error('Enter the 6-digit verification code.')
+      const result = await api<boolean>('/api/user/resetEmailPassword', { method: 'POST', body: { email: address, code: verifyCode.value.trim(), password: password.value } })
+      if (run !== authRun) return
+      if (result.data !== true) throw new Error('Password could not be reset. Please try again.')
+      // Once reset succeeds, a failed login must retry login, not reuse a consumed code.
+      authStage.value = 'login'
+      verifyCode.value = ''
     }
+    await login(address, password.value)
+    if (run === authRun) await completeLogin()
   }
   catch (error) {
-    message.value = apiMessage(error)
+    if (run === authRun) message.value = apiMessage(error)
   }
   finally {
-    busy.value = false
-    password.value = ''
+    if (run === authRun) authBusy.value = false
   }
 }
 async function sendCode() {
-  if (busy.value || codeCooldown.value || !email.value.trim()) return
-  busy.value = true
+  if (authBusy.value || codeCooldown.value) return
+  const address = email.value.trim()
+  if (!validAuthEmail(address)) {
+    message.value = 'Please enter a valid email address.'
+    return
+  }
+  const run = ++authRun
+  authBusy.value = true
+  message.value = ''
   try {
-    await api('/api/user/sendVerifyCode', { method: 'POST', body: { email: email.value.trim() } })
+    await api('/api/user/sendVerifyCode', { method: 'POST', body: { email: address } })
+    codeDeadlines.set(address, Date.now() + 60000)
+    if (run !== authRun) return
     message.value = 'Verification code sent. Check your email.'
-    codeCooldown.value = true
-    codeTimer = setTimeout(() => {
-      codeCooldown.value = false
-    }, 60000)
+    trackCodeCooldown()
   }
   catch (error) {
-    message.value = apiMessage(error)
+    if (run === authRun) message.value = apiMessage(error)
   }
   finally {
-    busy.value = false
+    if (run === authRun) authBusy.value = false
   }
 }
 function unavailableProvider() {
@@ -210,18 +308,28 @@ async function copyLink() {
 
 <template>
   <AppSheet
-    :open="Boolean(requestedSheet)"
+    :recharge="isRechargeSheet"
+    :open="Boolean(requestedSheet) && !memberUnlock"
     :content-key="sheet"
     :title="title"
-    :back="stack.length > 1"
-    :tall="['email', 'register', 'reset', 'chapters'].includes(sheet || '')"
+    :back="stack.length > 1 || (isAuthSheet && authStage !== 'email' && sheet !== 'reset')"
+    :tall="!chapterLogin && ['email', 'register', 'reset', 'chapters', 'comments'].includes(sheet || '')"
     :centered="sheet === 'rating'"
-    :title-in-content="sheet === 'login'"
-    @close="closeSheet"
+    :title-in-content="sheet === 'login' && !chapterLogin"
+    :hide-close="unlockBusy || rechargeBusy"
+    @close="dismissSheet"
     @closed="clearClosedSheet"
-    @back="backSheet"
+    @back="authBack"
   >
-    <template v-if="sheet === 'login'">
+    <SessionChangeNotice inline />
+    <LazyChapterLoginContinuation
+      v-if="chapterLogin"
+      :key="`${chapterLogin.comicId}-${chapterLogin.position}`"
+      :comic-id="chapterLogin.comicId"
+      :position="chapterLogin.position"
+      @signed-out="chapterLogin = undefined"
+    />
+    <template v-else-if="sheet === 'login'">
       <div class="auth-welcome">
         <div class="auth-art">
           <img
@@ -247,17 +355,10 @@ async function copyLink() {
           >
           <span class="provider-label">{{ t('Continue with Email') }}</span>
         </button>
-        <button @click="unavailableProvider">
-          <img
-            src="/icons/login-google.svg"
-            alt=""
-            aria-hidden="true"
-            class="provider-icon"
-            width="20"
-            height="20"
-          >
-          <span class="provider-label">{{ t('Continue with Google') }}</span>
-        </button>
+        <LazyGoogleSignInButton
+          :active="requestedSheet === 'login'"
+          @success="completeLogin"
+        />
         <button @click="unavailableProvider">
           <img
             src="/icons/login-facebook.svg"
@@ -283,7 +384,7 @@ async function copyLink() {
       <p>
         {{
           t(
-            sheet === 'reset'
+            authStage === 'reset'
               ? 'Enter your email to reset your password.'
               : 'Enter your email to continue.',
           )
@@ -295,65 +396,69 @@ async function copyLink() {
         type="email"
         required
         autocomplete="email"
+        maxlength="254"
+        :disabled="authBusy"
         :placeholder="t('Enter Email')"
       >
-      <template v-if="sheet === 'reset'">
-        <label for="auth-code">{{ t('Verification code') }}</label><input
-          id="auth-code"
-          v-model="verifyCode"
-          required
-          inputmode="numeric"
-          pattern="[0-9]{6}"
-          maxlength="6"
-          autocomplete="one-time-code"
-        ><button
-          class="button outline"
-          type="button"
-          :disabled="busy || codeCooldown"
-          @click="sendCode"
-        >
-          {{ t(codeCooldown ? 'Wait 60 seconds' : 'Send verification code') }}
-        </button>
-      </template>
-      <template v-if="['email', 'register', 'reset'].includes(sheet || '')">
+      <template v-if="authStage !== 'email'">
         <label for="auth-password">{{ t('Password') }}</label><input
           id="auth-password"
           v-model="password"
           type="password"
           required
-          :minlength="sheet === 'reset' ? 8 : 1"
-          :autocomplete="sheet === 'register' ? 'new-password' : 'current-password'"
-          :placeholder="t(sheet === 'reset' ? 'At least 8 characters' : 'Password')"
+          :minlength="authStage === 'reset' ? 8 : 1"
+          :disabled="authBusy"
+          :autocomplete="authStage === 'register' || authStage === 'reset' ? 'new-password' : 'current-password'"
+          :placeholder="t(authStage === 'reset' ? 'At least 8 characters' : 'Password')"
         >
+      </template>
+      <template v-if="authStage === 'reset'">
+        <label for="auth-code">{{ t('Verification code') }}</label>
+        <div class="verification-code-field">
+          <input
+            id="auth-code"
+            v-model="verifyCode"
+            required
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            autocomplete="one-time-code"
+            :placeholder="t('Verification code')"
+            :disabled="authBusy"
+          >
+          <button
+            type="button"
+            :disabled="authBusy || codeCooldown > 0 || !validAuthEmail(email)"
+            :aria-label="codeCooldown ? t('Resend code in {seconds}s').replace('{seconds}', String(codeCooldown)) : t('Send verification code')"
+            @click="sendCode"
+          >
+            {{ codeCooldown ? `${codeCooldown}s` : t('Send code') }}
+          </button>
+        </div>
       </template>
 
       <button
         class="button primary sheet-primary"
         type="submit"
-        :disabled="busy"
+        :disabled="authBusy"
       >
         {{
           t(
-            sheet === 'reset'
-              ? 'Reset password'
-              : sheet === 'register'
-                ? 'Create account'
-                : 'Sign in',
+            authBusy ? 'Please wait…'
+            : authStage === 'email' ? 'Continue'
+              : authStage === 'reset' ? 'Reset password and sign in'
+                : authStage === 'register' ? 'Create account and sign in' : 'Sign in',
           )
         }}
       </button>
       <div
-        v-if="sheet === 'email'"
+        v-if="authStage === 'login'"
         class="auth-links"
       >
         <button
           type="button"
-          @click="openSheet('register')"
-        >
-          {{ t('Create account') }}
-        </button><button
-          type="button"
-          @click="openSheet('reset')"
+          :disabled="authBusy"
+          @click="forgotPassword"
         >
           {{ t('Forgot password?') }}
         </button>
@@ -395,15 +500,25 @@ async function copyLink() {
         />
       </button>
     </div>
-    <PurchasePanel
-      v-else-if="sheet === 'premium'"
-      kind="member"
+    <LazyRechargePanel
+      v-else-if="isRechargeSheet"
+      v-model:kind="rechargeKind"
+      :show-tabs="rechargeTabs"
+      :resume-chapter="rechargeChapter"
+      sticky
+      @busy="rechargeBusy = $event"
     />
-    <PurchasePanel
-      v-else-if="sheet === 'coins' || sheet === 'checkout'"
-      kind="coin"
+    <LazyChapterUnlockPanel
+      v-else-if="sheet === 'unlock' && !isMember && unlockTarget?.comicId"
+      :key="`${unlockTarget.comicId}-${unlockTarget.position}`"
+      :comic-id="unlockTarget.comicId"
+      :position="unlockTarget.position"
+      @busy="unlockBusy = $event"
     />
-    <FeedbackForm v-else-if="sheet === 'feedback' || sheet === 'category'" />
+    <LazyFeedbackForm
+      v-else-if="sheet === 'feedback' || sheet === 'category'"
+      :order-id="typeof route.query.feedbackOrderId === 'string' ? route.query.feedbackOrderId : undefined"
+    />
     <form
       v-else-if="sheet === 'profile'"
       class="sheet-form"
@@ -443,69 +558,15 @@ async function copyLink() {
         {{ t('Save changes') }}
       </button>
     </form>
-    <template v-else-if="sheet === 'chapters'">
-      <p
-        v-if="chapterLoading"
-        role="status"
-      >
-        {{ t('Loading comics…') }}
-      </p>
-      <div
-        v-else-if="chapterError"
-        class="empty-state"
-      >
-        <p>{{ t('Unable to load comics') }}</p>
-        <button
-          class="button primary"
-          @click="loadChapters"
-        >
-          {{ t('Try again') }}
-        </button>
-      </div>
-      <template v-else-if="chapterComic">
-        <div class="chapter-sheet-toolbar">
-          <span>{{ chapterComic.title }}</span><button
-            class="text-link"
-            :aria-pressed="reversed"
-            @click="reversed = !reversed"
-          >
-            {{ t(reversed ? 'Newest first' : 'Oldest first')
-            }}<AppIcon
-              name="SlidersHorizontal"
-              :size="16"
-            />
-          </button>
-        </div>
-        <div class="episode-list">
-          <NuxtLink
-            v-for="chapter in chapters"
-            :key="chapter.id"
-            :to="`/read/${chapterComic.id}/${chapter.position}`"
-            class="episode-card"
-            :class="{ visited: String(chapter.position) === route.params.chapter }"
-            :aria-current="String(chapter.position) === route.params.chapter ? 'page' : undefined"
-          >
-            <ComicArt
-              :cover="repo.isMock ? chapterComic.cover : -1"
-              :url="chapter.coverUrl"
-              :title="chapter.title || `${t('Ch.')} ${chapter.number}`"
-            />
-            <div class="episode-copy">
-              <span class="episode-number">{{ t('Ch.') }} {{ chapter.number }}</span>
-              <h3>{{ chapter.title || `${t('Ch.')} ${chapter.number}` }}</h3>
-            </div>
-            <AppIcon
-              v-if="!chapter.readable"
-              name="Lock"
-              :size="15"
-            />
-          </NuxtLink>
-        </div>
-        <p v-if="!chapters.length">
-          {{ t('Chapters coming soon') }}
-        </p>
-      </template>
-    </template>
+    <LazyComicComments
+      v-else-if="sheet === 'comments' && route.params.slug"
+      :key="String(route.params.slug)"
+      :comic-id="String(route.params.slug)"
+    />
+    <LazyReaderChapterList
+      v-else-if="sheet === 'chapters'"
+      :key="String(route.params.slug || '')"
+    />
     <div
       v-else-if="sheet === 'reader-settings'"
       class="sheet-options"

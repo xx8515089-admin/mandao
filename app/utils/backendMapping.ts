@@ -17,7 +17,7 @@ export function safeImage(value: unknown): string | undefined {
   }
 }
 export function mapChapterSummary(value: ApiChapter): ChapterSummary {
-  return { id: String(value.id), number: value.number ?? 0, title: value.title || '', coverUrl: safeImage(value.image), date: value.date || '', readable: value.user_buy === 1, coins: value.coin ?? 0 }
+  return { id: String(value.id), number: value.number ?? 0, title: value.title || '', coverUrl: safeImage(value.image), date: value.date || '', readable: value.user_buy === 1, requiresLogin: value.is_login === 1, coins: value.coin ?? 0 }
 }
 export function mapComic(value: ApiComic): Comic {
   if (value.id == null) throw new ApiError('Comic ID is missing from the service response.')

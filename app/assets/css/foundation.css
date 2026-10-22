@@ -31,6 +31,17 @@
 * {
   box-sizing: border-box;
 }
+/* Keep page scrolling without restoring a visible gutter when a sheet closes. */
+html,
+body {
+  scrollbar-width: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
 body {
   margin: 0;
   font-size: 13px;
@@ -82,6 +93,34 @@ textarea:focus-visible,
 select:focus-visible {
   outline: 2px solid var(--orange);
   outline-offset: 4px;
+}
+/* Text fields share one focus treatment; choice controls keep their own rings. */
+:root :is(input:not([type='radio'], [type='checkbox'], [type='range'], [type='color'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='reset'], [type='image']), textarea) {
+  caret-color: var(--orange);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.explore-search,
+.reader-search,
+.verification-code-field {
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+:root :is(input:not([type='radio'], [type='checkbox'], [type='range'], [type='color'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='reset'], [type='image']), textarea):focus,
+:root :is(.explore-search, .reader-search, .verification-code-field):has(input:focus) {
+  outline: 2px solid transparent;
+  outline-offset: 0;
+  border-color: var(--orange);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--orange) 12%, transparent);
+}
+/* Composite fields draw the ring on the enclosing control, never twice. */
+:root :is(.explore-search, .reader-search, .verification-code-field) input:focus {
+  outline: none;
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  :root :is(input:not([type='radio'], [type='checkbox'], [type='range'], [type='color'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='reset'], [type='image']), textarea):focus,
+  :root :is(.explore-search, .reader-search, .verification-code-field):has(input:focus) {
+    outline-color: Highlight;
+  }
 }
 ::selection {
   background: #ff835c55;
@@ -267,8 +306,18 @@ select:focus-visible {
   border-bottom: 1px solid var(--line);
   margin-bottom: 22px;
 }
+.home-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.home-tabs::-webkit-scrollbar {
+  display: none;
+}
+.home-tabs button {
+  flex-shrink: 0;
+}
 .section-tabs button,
-.home-tabs a {
+.home-tabs button {
   position: relative;
   padding: 12px 0;
   color: var(--muted);
@@ -280,7 +329,7 @@ select:focus-visible {
   color: var(--ink);
 }
 .section-tabs button::after,
-.home-tabs a::after {
+.home-tabs button::after {
   content: '';
   position: absolute;
   bottom: -1px;
@@ -297,6 +346,9 @@ select:focus-visible {
 .home-tabs .active::after {
   opacity: 1;
   transform: scaleX(1);
+}
+.home-tabs button::after {
+  bottom: 0;
 }
 .section-tabs button > span {
   font-size: 10px;

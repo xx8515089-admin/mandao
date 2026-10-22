@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import type { HomeModule, HomeWeekDay, WeekDay } from '~/types/home'
+import { homeCollectionPath } from '~/utils/homeCollection'
 
-const props = defineProps<{ module: HomeModule, week?: HomeWeekDay[], weekDay?: WeekDay, pending?: boolean, error?: unknown }>()
+const props = defineProps<{ module: HomeModule, groupId?: string, week?: HomeWeekDay[], weekDay?: WeekDay, pending?: boolean, error?: unknown }>()
 defineEmits<{ retry: [], selectWeek: [day: WeekDay] }>()
 const { t } = useLocale()
+const { remember } = useHomeCollection()
 const title = computed(() => props.module.title || props.module.groupTitle || (props.module.source === 'rank' ? 'Top Ranking' : props.module.source === 'week' ? 'Weekly recommendations' : ''))
+function rememberCollection() {
+  remember({ id: props.module.id, title: title.value, groupId: props.groupId, source: props.module.source, comics: props.module.comics })
+}
 </script>
 
 <template>
@@ -25,11 +30,13 @@ const title = computed(() => props.module.title || props.module.groupTitle || (p
       <SectionHeading
         v-if="title"
         :title="title"
-        :to="module.source === 'week' ? undefined : module.source === 'rank' ? '/featured' : '/explore'"
+        :to="!module.canSeeAll || module.source === 'week' || pending || error ? undefined : homeCollectionPath(module.id)"
         :label="t('See all')"
+        @navigate="rememberCollection"
       />
       <ApiState
         v-if="module.layout !== 'weekly'"
+        inline
         :error="error"
         :pending="pending"
         @retry="$emit('retry')"
@@ -79,6 +86,10 @@ const title = computed(() => props.module.title || props.module.groupTitle || (p
         <div
           v-else-if="module.layout === 'list'"
           class="home-detail-list"
+          :style="{ '--home-list-rows': Math.min(3, module.comics.length) }"
+          role="group"
+          :aria-label="title"
+          tabindex="0"
         >
           <ComicLink
             v-for="comic in module.comics"
@@ -92,7 +103,10 @@ const title = computed(() => props.module.title || props.module.groupTitle || (p
             />
             <div class="home-detail-copy">
               <h3>{{ comic.title }}</h3>
-              <p class="home-module-genres">
+              <p
+                v-if="comic.genres.length"
+                class="home-module-genres"
+              >
                 {{ comic.genres.map(genre => t(genre)).join(' · ') }}
               </p>
               <p
@@ -151,21 +165,46 @@ const title = computed(() => props.module.title || props.module.groupTitle || (p
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.home-detail-list { display: grid; gap: 16px; }
-.home-detail-list > a { display: flex; gap: 14px; align-items: flex-start; }
-.home-detail-list .comic-art { width: 76px; height: 108px; flex-shrink: 0; border-radius: 10px; }
+.home-detail-list {
+  display: grid;
+  grid-template-rows: repeat(var(--home-list-rows), 100px);
+  grid-auto-flow: column;
+  grid-auto-columns: 92%;
+  gap: 12px 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  padding-bottom: 10px;
+}
+.home-detail-list > a {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  scroll-snap-align: start;
+  border-radius: 10px;
+}
+.home-detail-list .comic-art { width: 70px; height: 100px; flex-shrink: 0; border-radius: 10px; }
+.home-detail-list .home-module-genres {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-detail-copy { flex: 1; }
 .home-detail-copy h3,
 .home-wide-card h3 { font-size: 13px; font-weight: 500; line-height: 1.5; }
 .home-module-genres { color: var(--muted); font-size: 10px; margin-top: 5px; }
 .home-module-description {
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   color: var(--muted);
   font-size: 11px;
   line-height: 1.7;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 .home-wide-rail {
   display: grid;

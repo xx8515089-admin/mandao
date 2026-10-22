@@ -1,6 +1,37 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HOME_STYLE_LAYOUTS, mapHomeModules, mapHomeWeek, normalizeHomeStyle, orderHomeModules, resolveHomeLayout, resolveHomeSource } from '../app/utils/homeLayout.ts'
+import { HOME_STYLE_LAYOUTS, mapHomeGroups, mapHomeModules, mapHomeWeek, normalizeHomeStyle, orderHomeModules, resolveHomeLayout, resolveHomeSource, selectHomeGroup } from '../app/utils/homeLayout.ts'
+
+test('home tabs preserve API groups and keep each carousel and modules in their own group', () => {
+  const groups = mapHomeGroups([
+    { id: 2, title: 'Top', module: [{ id: 24, style: 1, title: null, comics: [{ id: 201 }] }] },
+    { id: 3, title: 'Manhwa', module: [{ id: 30, style: 1, title: null, comics: [{ id: 301 }] }] },
+    { id: 4, title: 'WSTN', module: [] },
+  ])
+  assert.deepEqual(groups.map(({ id, title }) => ({ id, title })), [
+    { id: '2', title: 'Top' }, { id: '3', title: 'Manhwa' }, { id: '4', title: 'WSTN' },
+  ])
+  assert.equal(selectHomeGroup(groups, undefined)?.id, '2')
+  assert.equal(selectHomeGroup(groups, 'unknown')?.id, '2')
+  assert.deepEqual(selectHomeGroup(groups, '3')?.modules.flatMap(module => module.comics.map(comic => comic.id)), ['301'])
+  assert.deepEqual(selectHomeGroup(groups, '4')?.modules, [], 'empty groups stay selectable without showing other groups')
+  assert.equal(selectHomeGroup(groups.slice(0, 1), '3')?.id, '2', 'removed tabs fall back to the first available group')
+  assert.equal(selectHomeGroup(mapHomeGroups(null), '2'), undefined)
+  const missingIds = mapHomeGroups([{ module: [{ style: 1 }] }, { module: [{ style: 1 }] }])
+  assert.notEqual(missingIds[0]?.id, missingIds[1]?.id)
+  assert.notEqual(missingIds[0]?.modules[0]?.id, missingIds[1]?.modules[0]?.id)
+})
+
+test('only an enabled more flag allows a module See all link', () => {
+  const modules = mapHomeModules([{ module: [
+    { id: 1, more: 1 },
+    { id: 2, more: 0 },
+    { id: 3, more: null },
+    { id: 4 },
+    { id: 5, more: 2 },
+  ] }])
+  assert.deepEqual(modules.map(module => module.canSeeAll), [true, false, false, false, false])
+})
 
 test('only style 1 with an empty module title uses the first-block carousel', () => {
   for (const style of [1, '1', ' 1 ']) {

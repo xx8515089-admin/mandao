@@ -1,4 +1,5 @@
-import { parseSheets, type SheetName } from '~/utils/sheets'
+import { loginReturnTo, parseSheets, sheetAfterLogin, type SheetName } from '~/utils/sheets'
+import type { PaymentChapter } from '~/utils/paymentContinuation'
 
 export function useSheet() {
   const route = useRoute()
@@ -6,12 +7,21 @@ export function useSheet() {
   const origin = useState<string | null>('sheet-origin', () => null)
   const stack = computed(() => parseSheets(route.query.sheet))
   const sheet = computed(() => stack.value.at(-1))
-  function openSheet(name: SheetName) {
-    if (sheet.value === name || stack.value.length >= 8) return
+  function openSheet(name: SheetName, options?: { orderId?: string, returnTo?: string, chapter?: number, showRechargeTabs?: boolean, resumeChapter?: PaymentChapter, replaceAuth?: boolean }) {
+    if (!options?.replaceAuth && (sheet.value === name || stack.value.length >= 8)) return
     const nested = stack.value.length > 0
+    const nextStack = options?.replaceAuth ? sheetAfterLogin(stack.value, name) : [...stack.value, name]
     if (!nested) origin.value = route.fullPath
+    const rechargeQuery = ['coins', 'premium', 'checkout'].includes(name)
+      ? {
+          rechargeTabs: options?.showRechargeTabs ? '1' : undefined,
+          rechargeComic: options?.resumeChapter?.comicId,
+          rechargeChapter: options?.resumeChapter?.chapterId,
+          rechargePosition: options?.resumeChapter?.position,
+        }
+      : {}
     return navigateTo(
-      { path: route.path, query: { ...route.query, sheet: [...stack.value, name].join('.') } },
+      { path: route.path, query: { ...route.query, ...(options?.replaceAuth ? { loginChapter: undefined, loginReturnTo: undefined } : {}), ...rechargeQuery, ...(name === 'unlock' ? { unlockChapter: options?.chapter } : {}), ...(name === 'login' ? { loginReturnTo: loginReturnTo(options?.returnTo), loginChapter: options?.chapter } : {}), ...(name === 'feedback' ? { feedbackOrderId: options?.orderId || undefined } : {}), sheet: nextStack.join('.') } },
       { replace: nested },
     )
   }
@@ -20,14 +30,14 @@ export function useSheet() {
       router.back()
     }
     else {
-      const { sheet: _, ...query } = route.query
+      const { sheet: _, feedbackOrderId: _order, loginReturnTo: _returnTo, loginChapter: _loginChapter, unlockChapter: _chapter, rechargeTabs: _tabs, rechargeComic: _comic, rechargeChapter: _resume, rechargePosition: _position, ...query } = route.query
       return navigateTo({ path: route.path, query }, { replace: true })
     }
   }
   function backSheet() {
     if (stack.value.length < 2) return closeSheet()
     return navigateTo(
-      { path: route.path, query: { ...route.query, sheet: stack.value.slice(0, -1).join('.') } },
+      { path: route.path, query: { ...route.query, ...(sheet.value === 'login' ? { loginChapter: undefined, loginReturnTo: undefined } : {}), ...(['coins', 'premium', 'checkout'].includes(sheet.value || '') ? { rechargeTabs: undefined, rechargeComic: undefined, rechargeChapter: undefined, rechargePosition: undefined } : {}), ...(sheet.value === 'unlock' ? { unlockChapter: undefined } : {}), ...(sheet.value === 'feedback' ? { feedbackOrderId: undefined } : {}), sheet: stack.value.slice(0, -1).join('.') } },
       { replace: true },
     )
   }

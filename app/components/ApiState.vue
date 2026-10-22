@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ error?: unknown, pending?: boolean }>()
+defineProps<{ error?: unknown, pending?: boolean, overlay?: boolean, inline?: boolean }>()
 defineEmits<{ retry: [] }>()
 const { t } = useLocale()
 </script>
@@ -7,13 +7,14 @@ const { t } = useLocale()
 <template>
   <div
     v-if="pending"
-    class="empty-state api-loading"
+    class="api-loading"
+    :class="{ 'api-loading-page': !inline || overlay, 'api-loading-inline': inline && !overlay, 'api-loading-overlay': overlay }"
     role="status"
   >
     <span
-      class="api-loading-spinner"
+      class="api-loading-indicator"
       aria-hidden="true"
-    />
+    ><span class="api-loading-spinner" /></span>
     <span class="sr-only">{{ t('Loading…') }}</span>
   </div>
   <div
@@ -33,6 +34,24 @@ const { t } = useLocale()
 
 <style scoped>
 .api-loading { display: grid; place-items: center; }
+.api-loading-indicator { display: grid; place-items: center; }
+.api-loading-page {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  width: min(100%, var(--app-width));
+  margin: 0 auto;
+  padding: 0;
+  pointer-events: none;
+}
+.api-loading-inline { min-height: 128px; padding: 24px 15px; }
+.app-sheet .api-loading-page { position: absolute; width: 100%; }
+.api-loading-overlay {
+  background: color-mix(in srgb, var(--paper) 62%, transparent);
+  pointer-events: auto;
+  touch-action: none;
+  overscroll-behavior: contain;
+}
 .api-loading-spinner {
   width: 28px;
   height: 28px;
