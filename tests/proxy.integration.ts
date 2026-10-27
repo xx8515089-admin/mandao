@@ -5,12 +5,18 @@ import { createServer, type IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { createHash } from 'node:crypto'
+import { createCipheriv, createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
 test('production proxy preserves the API contract and isolates user sessions', { timeout: 30000 }, async (t) => {
   const requests: Array<{ url: string, method: string, headers: IncomingHttpHeaders, body: string }> = []
   const googleClientId = 'test-web-client.apps.googleusercontent.com'
+  const encryptionKey = 'fixture-key-1234'
+  const encryptionIv = 'fixture-iv-12345'
+  const encrypt = (plaintext: string) => {
+    const cipher = createCipheriv('aes-128-ctr', Buffer.from(encryptionKey), Buffer.from(encryptionIv))
+    return Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]).toString('base64')
+  }
   const contractErrors: string[] = []
   let mode = 'success'
   let renderInitUnavailable = true
@@ -99,6 +105,22 @@ test('production proxy preserves the API contract and isolates user sessions', {
       return
     }
     res.setHeader('Content-Type', 'application/json')
+    if (mode.startsWith('encrypted-')) {
+      const payload = mode === 'encrypted-login'
+        ? { code: 0, data: { authorization: 'encrypted-login-token', info: { id: 91, nickname: 'Encrypted reader', authorization: 'nested-token-must-not-leak' } } }
+        : mode === 'encrypted-business-error'
+          ? { code: -401, message: 'Encrypted sign-in required', data: null }
+          : mode === 'encrypted-sql-error'
+            ? { code: 500, message: 'Encrypted SQL secret details', data: null }
+            : mode === 'encrypted-invalid-envelope'
+              ? { data: [] }
+              : { code: 0, data: { list: [{ id: 9, title: 'Encrypted comic' }], totality: 1 }, requestRejected: true }
+      const ciphertext = mode === 'encrypted-malformed'
+        ? '!not-base64!'
+        : encrypt(mode === 'encrypted-invalid-json' ? 'private fixture, not JSON' : JSON.stringify(payload))
+      res.end(JSON.stringify(ciphertext))
+      return
+    }
     if (mode === 'expired') {
       res.end(JSON.stringify({ code: -401, message: 'Expired' }))
       return
@@ -149,7 +171,7 @@ test('production proxy preserves the API contract and isolates user sessions', {
   await new Promise(resolve => probe.close(resolve))
   const child = spawn(process.execPath, ['--import', './tests/helpers/google-api-fixture.mjs', '.output/server/index.mjs'], {
     cwd: process.cwd(), windowsHide: true,
-    env: { ...process.env, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port), NUXT_BACKEND_BASE: `http://127.0.0.1:${(fixture.address() as AddressInfo).port}/comics-project`, NUXT_PACKAGE_NAME: 'test.product', NUXT_CHANNEL_ID: 'test-channel', NUXT_PUBLIC_USE_MOCK: 'false', NUXT_PUBLIC_GOOGLE_CLIENT_ID: googleClientId },
+    env: { ...process.env, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port), NUXT_BACKEND_BASE: `http://127.0.0.1:${(fixture.address() as AddressInfo).port}/comics-project`, NUXT_BACKEND_ENCRYPTION_KEY: encryptionKey, NUXT_BACKEND_ENCRYPTION_IV: encryptionIv, NUXT_PACKAGE_NAME: 'test.product', NUXT_CHANNEL_ID: 'test-channel', NUXT_PUBLIC_USE_MOCK: 'false', NUXT_PUBLIC_GOOGLE_CLIENT_ID: googleClientId },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let logs = ''
@@ -189,7 +211,35 @@ test('production proxy preserves the API contract and isolates user sessions', {
   }
   const meHtml = await (await fetch(`${base}/me`)).text()
   assert.match(meHtml, /rel="manifest"[^>]+manifest.webmanifest/)
+  assert.ok(!meHtml.includes(encryptionKey) && !meHtml.includes(encryptionIv), 'server decryption secrets must not appear in rendered public config')
   const call = (path: string, options?: RequestInit) => fetch(`${base}/api/backend${path}`, options)
+  mode = 'encrypted-success'
+  const encryptedList = await call('/api/comics/list?page=1&pageSize=1')
+  assert.equal(encryptedList.status, 200)
+  assert.deepEqual(await encryptedList.json(), { code: 0, data: { list: [{ id: 9, title: 'Encrypted comic' }], totality: 1 } }, 'decrypted responses still remove upstream requestRejected claims')
+  mode = 'encrypted-login'
+  const encryptedLogin = await call('/api/user/register', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify({ type: 'email', accountId: 'fixture@example.test', password: 'fixture-only' }) })
+  assert.equal(encryptedLogin.status, 200)
+  assert.match(encryptedLogin.headers.get('set-cookie')!, /mando-session=encrypted-login-token/)
+  assert.match(encryptedLogin.headers.get('set-cookie')!, /HttpOnly/i)
+  const encryptedLoginBody = await encryptedLogin.text()
+  assert.doesNotMatch(encryptedLoginBody, /encrypted-login-token|nested-token-must-not-leak/)
+  assert.equal(JSON.parse(encryptedLoginBody).data.sessionKey, createHash('sha256').update('encrypted-login-token').digest('hex'))
+  mode = 'encrypted-business-error'
+  const encryptedError = await call('/api/user/info')
+  assert.equal(encryptedError.status, 200)
+  assert.deepEqual(await encryptedError.json(), { code: -401, message: 'Encrypted sign-in required', data: null })
+  mode = 'encrypted-sql-error'
+  assert.deepEqual(await (await call('/api/comics/genre')).json(), { code: 500, message: 'Service temporarily unavailable. Please try again later.', data: null })
+  for (const invalidMode of ['encrypted-malformed', 'encrypted-invalid-json', 'encrypted-invalid-envelope']) {
+    mode = invalidMode
+    const response = await call('/api/comics/genre')
+    assert.equal(response.status, 502)
+    const errorBody = await response.text()
+    assert.match(errorBody, /Invalid backend response/)
+    assert.doesNotMatch(errorBody, /fixture-key-1234|fixture-iv-12345|private fixture|!not-base64!/, 'decryption failures must not expose secrets or upstream content')
+  }
+  mode = 'success'
   assert.equal((await fetch(`${base}/api/auth/google/challenge`, { method: 'POST', headers: { Origin: 'https://foreign.example' } })).status, 403)
   const challenge = await fetch(`${base}/api/auth/google/challenge`, { method: 'POST', headers: { Origin: base } })
   const googleCookie = challenge.headers.get('set-cookie')!.split(';')[0]!
@@ -508,6 +558,7 @@ test('production proxy preserves the API contract and isolates user sessions', {
   mode = 'home-layouts'
   const configuredHome = await fetch(`${base}/`)
   const html = await configuredHome.text()
+  assert.ok(!html.includes(encryptionKey) && !html.includes(encryptionIv), 'server decryption secrets must not appear in homepage HTML or hydration state')
   assert.equal(configuredHome.status, 200)
   assert.deepEqual([...html.matchAll(/data-home-tab="([^"]+)"/g)].map(match => match[1]), ['10', '3', '4'])
   assert.equal([...html.matchAll(/<button[^>]*data-home-tab=/g)].length, 3, 'home tabs switch local state using buttons')

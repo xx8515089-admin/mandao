@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3'
 import { backendRoutes, sessionBoundMutations, sessionCookie } from './backend'
 import { sessionIdentity } from './sessionIdentity'
+import { BackendResponseConfigurationError, decodeBackendResponse } from './backendResponse'
 import type { verifyGoogleCredential } from './googleAuth'
 
 export async function proxyBackend(event: H3Event, path: string, googleProfile?: Awaited<ReturnType<typeof verifyGoogleCredential>>) {
@@ -55,9 +56,9 @@ export async function proxyBackend(event: H3Event, path: string, googleProfile?:
   }
   url.searchParams.set('comics_language', ['en', 'de', 'fr', 'ja', 'es', 'pt'].includes(language) ? language : 'en')
   if (config.channelId) url.searchParams.set('channelId', config.channelId)
-  let result: Record<string, unknown>
+  let payload: unknown
   try {
-    result = await $fetch<Record<string, unknown>>(url.href, {
+    payload = await $fetch<unknown>(url.href, {
       method: event.method as 'GET' | 'POST', headers, body, timeout: 15000, retry: 0,
     })
   }
@@ -65,8 +66,15 @@ export async function proxyBackend(event: H3Event, path: string, googleProfile?:
     // Do not expose upstream URLs, authorization headers or request bodies in errors.
     throw createError({ statusCode: 502, statusMessage: 'Backend service unavailable' })
   }
-  if (!result || typeof result !== 'object' || typeof result.code !== 'number')
+  let result: Record<string, unknown>
+  try {
+    result = decodeBackendResponse(payload, config.backendEncryptionKey, config.backendEncryptionIv)
+  }
+  catch (error) {
+    if (error instanceof BackendResponseConfigurationError)
+      throw createError({ statusCode: 503, statusMessage: 'Backend response decryption is not configured' })
     throw createError({ statusCode: 502, statusMessage: 'Invalid backend response' })
+  }
   // Only this proxy can assert that a mutation was never sent upstream.
   delete result.requestRejected
   // A delayed rejection may belong to the session that existed before a new

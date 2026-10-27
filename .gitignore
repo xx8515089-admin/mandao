@@ -1,6 +1,10 @@
 node_modules
 .nuxt
 .output
+/.output.zip
+/dist/
+/dist.zip
+/dist.zip.sha256
 .data
 .env
 *.log

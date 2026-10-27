@@ -1,5 +1,6 @@
 export default defineNuxtConfig({
   modules: ['@nuxt/eslint'],
+  ssr: process.env.NUXT_STATIC_BUILD !== 'true',
   devtools: { enabled: false },
   app: {
     // Async routes and cached pages must not wait for an outgoing DOM node.
@@ -37,6 +38,8 @@ export default defineNuxtConfig({
   ],
   runtimeConfig: {
     backendBase: '',
+    backendEncryptionKey: '',
+    backendEncryptionIv: '',
     packageName: '',
     channelId: '',
     public: {
@@ -46,6 +49,7 @@ export default defineNuxtConfig({
     },
   },
   compatibilityDate: '2025-11-01',
+  nitro: { preset: 'node-server' },
   vite: {
     optimizeDeps: {
       // Scan only the icons we import, before the first page discovers them.

@@ -1,7 +1,7 @@
 import withNuxt from './.nuxt/eslint.config.mjs'
 
 export default withNuxt(
-  { ignores: ['.data/**', '.output/**', '.nuxt/**', 'node_modules/**'] },
+  { ignores: ['.data/**', '.output/**', 'dist/**', '.nuxt/**', 'node_modules/**'] },
   {
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
@@ -14,7 +14,7 @@ export default withNuxt(
     rules: { 'vue/multi-word-component-names': 'error' },
   },
   {
-    files: ['pwa/**/*.js'],
+    files: ['pwa/**/*.js', 'scripts/**/*.mjs'],
     rules: { '@typescript-eslint/no-unused-vars': 'off', 'no-unused-vars': 'error' },
   },
 )
