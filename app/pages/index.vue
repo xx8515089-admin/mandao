@@ -1,14 +1,60 @@
 <script setup lang="ts">
 import { useComicRepository } from '~/services/comics'
 import { orderHomeModules, selectHomeGroup } from '~/utils/homeLayout'
-import type { HomeFeed, HomePageSnapshot, HomeSource, HomeWeekDay, WeekDay } from '~/types/home'
-import type { Comic } from '~/types/comic'
+import type { HomeSource, WeekDay } from '~/types/home'
 
 defineOptions({ name: 'HomePage' })
 definePageMeta({ key: 'home', keepalive: true, scrollToTop: false })
 
-const { t, locale } = useLocale()
+const { t } = useLocale()
+const { $nsfwEnabled: nsfwEnabled } = useNuxtApp()
+const { showSwitch } = useNuxtApp().$entry
+const ageDialog = ref<HTMLDialogElement>()
+const ageConfirmed = useState('age-confirmed', () => false)
+const ageConfirmationKey = 'mando-age-confirmed'
+function restoreAgeConfirmation() {
+  if (ageConfirmed.value) return
+  try {
+    ageConfirmed.value = localStorage.getItem(ageConfirmationKey) === 'yes'
+  }
+  catch { /* Keep the in-memory choice if browser storage is unavailable. */ }
+}
+onMounted(() => {
+  restoreAgeConfirmation()
+  if (!ageConfirmed.value) {
+    const artwork = new Image()
+    artwork.fetchPriority = 'low'
+    artwork.src = '/illustrations/age-confirmation.webp'
+    void artwork.decode().catch(() => {})
+  }
+})
 const route = useRoute()
+const router = useRouter()
+function selectContentMode(enabled: boolean) {
+  nsfwEnabled.value = enabled
+  // An explicit entry mode is read again on a full reload or a restored tab.
+  if (route.query.comics === '0' || route.query.comics === '1') {
+    void router.replace({ path: route.path, hash: route.hash, query: { ...route.query, comics: enabled ? '1' : '0' } })
+  }
+}
+function requestContentMode() {
+  if (nsfwEnabled.value) {
+    selectContentMode(false)
+    return
+  }
+  restoreAgeConfirmation()
+  if (ageConfirmed.value) selectContentMode(true)
+  else ageDialog.value?.showModal()
+}
+function confirmAge() {
+  ageDialog.value?.close()
+  ageConfirmed.value = true
+  try {
+    localStorage.setItem(ageConfirmationKey, 'yes')
+  }
+  catch { /* The confirmation still applies on this page. */ }
+  selectContentMode(true)
+}
 const selectedTab = useHomeTab()
 // Accept existing bookmarks once; new tab selections only update page state.
 if (typeof route.query.tab === 'string') selectedTab.value = route.query.tab
@@ -16,52 +62,54 @@ const repo = useComicRepository()
 const initialRequests = import.meta.server ? useNuxtApp().$initialHomeRequests : undefined
 const { remember: rememberCollection } = useHomeCollection()
 const context = useCatalogContext()
-const snapshot = useState<HomePageSnapshot>('home-page-data', () => ({ context: context.value }))
+const { warmed, snapshots, restore, save } = useHomeCache()
+const deferServer = warmed.value
 const homeScroll = useState('home-scroll-position', () => 0)
 const selectedWeekDay = useState<WeekDay>('home-selected-weekday', () => 1)
-if (snapshot.value.context !== context.value) snapshot.value = { context: context.value }
 watch(context, () => {
-  snapshot.value = { context: context.value }
+  restore(context.value)
   homeScroll.value = 0
-}, { flush: 'sync' })
+})
+onMounted(() => {
+  restore(context.value)
+  const snapshot = snapshots.value[context.value]
+  if (snapshot?.home && !deferServer) save(context.value, snapshot)
+})
 function cached<K extends 'home' | 'ranking' | 'week'>(key: K) {
-  return snapshot.value.context === context.value ? snapshot.value[key] : undefined
+  return snapshots.value[context.value]?.[key]
 }
 async function loadHome() {
   const requestedContext = context.value
-  const value = await (initialRequests?.home || repo.home())
-  if (requestedContext === context.value) snapshot.value = { ...snapshot.value, context: requestedContext, home: value }
+  const value = await (initialRequests?.home || repo.home(import.meta.client))
+  if (requestedContext === context.value) save(requestedContext, { home: value })
   return value
 }
 async function loadRanking() {
   const requestedContext = context.value
-  const value = await (initialRequests?.ranking || repo.rank())
-  if (requestedContext === context.value) snapshot.value = { ...snapshot.value, context: requestedContext, ranking: value }
+  const value = await (initialRequests?.ranking || repo.rank(undefined, import.meta.client))
+  if (requestedContext === context.value) save(requestedContext, { ranking: value })
   return value
 }
-const { data: home, error, refresh, status } = useAsyncData('home-comics', loadHome, {
-  watch: [locale], lazy: true,
-  getCachedData: (_key, _nuxt, request) => request.cause === 'initial' ? cached('home') : undefined,
+const { error, refresh, status } = useAsyncData('home-comics', loadHome, {
+  watch: [context], lazy: true, server: !deferServer,
+  getCachedData: (_key, nuxt) => nuxt.isHydrating && !deferServer ? cached('home') : undefined,
 })
-const { data: ranking, error: rankError, refresh: refreshRank, status: rankStatus } = useAsyncData('home-ranking', loadRanking, {
-  watch: [locale], lazy: true,
-  getCachedData: (_key, _nuxt, request) => request.cause === 'initial' ? cached('ranking') : undefined,
+const { error: rankError, refresh: refreshRank, status: rankStatus } = useAsyncData('home-ranking', loadRanking, {
+  watch: [context], lazy: true, server: !deferServer,
+  getCachedData: (_key, nuxt) => nuxt.isHydrating && !deferServer ? cached('ranking') : undefined,
 })
-const week = shallowRef<HomeWeekDay[]>()
 const weekError = shallowRef<unknown>()
 const weekPending = ref(true)
 let weekRequest = 0
 async function refreshWeek() {
   const request = ++weekRequest
   const requestedContext = context.value
-  week.value = undefined
   weekError.value = undefined
   weekPending.value = true
   try {
-    const data = await repo.week()
+    const data = await repo.week(true)
     if (request === weekRequest && requestedContext === context.value) {
-      week.value = data
-      snapshot.value = { ...snapshot.value, context: requestedContext, week: data }
+      save(requestedContext, { week: data })
     }
   }
   catch (error) {
@@ -77,20 +125,14 @@ onMounted(() => {
     delete query.tab
     void navigateTo({ path: '/', query, hash: route.hash }, { replace: true })
   }
-  const savedWeek = cached('week')
-  if (savedWeek) {
-    week.value = savedWeek
-    weekPending.value = false
-  }
-  else {
-    selectedWeekDay.value = (new Date().getDay() || 7) as WeekDay
-    void refreshWeek()
-  }
+  selectedWeekDay.value = (new Date().getDay() || 7) as WeekDay
+  void refreshWeek()
   // All seven days share one response. Selecting a weekday only changes the view.
-  watch(locale, refreshWeek)
+  watch(context, refreshWeek)
 })
 let scrollFrame = 0
 let active = false
+let visited = false
 function restoreScroll() {
   if (!active || route.path !== '/') return
   cancelAnimationFrame(scrollFrame)
@@ -103,9 +145,16 @@ onBeforeRouteLeave(() => {
 })
 onActivated(() => {
   active = true
+  if (visited) {
+    void refresh()
+    void refreshRank()
+    void refreshWeek()
+  }
+  visited = true
   void nextTick(restoreScroll)
 })
 onDeactivated(() => {
+  ageDialog.value?.close()
   active = false
   cancelAnimationFrame(scrollFrame)
 })
@@ -116,32 +165,13 @@ onBeforeUnmount(() => {
 })
 const homePending = computed(() => status.value === 'pending' || status.value === 'idle')
 const rankPending = computed(() => rankStatus.value === 'pending' || rankStatus.value === 'idle')
-// Keep a display-only copy while refreshing. Language caches above are
-// still invalidated immediately; these old cards are inert beneath the mask.
-const previousHome = shallowRef<HomeFeed>()
-const previousRanking = shallowRef<Comic[]>()
-const previousWeek = shallowRef<HomeWeekDay[]>()
-watch(home, (value) => {
-  if (value) previousHome.value = value
-}, { immediate: true, flush: 'sync' })
-watch(ranking, (value) => {
-  if (value) previousRanking.value = value
-}, { immediate: true, flush: 'sync' })
-watch(week, (value) => {
-  if (value) previousWeek.value = value
-}, { immediate: true, flush: 'sync' })
-const displayedHome = computed(() => home.value || (homePending.value ? previousHome.value : undefined))
-const displayedRanking = computed(() => ranking.value || (rankPending.value ? previousRanking.value : undefined))
-const displayedWeek = computed(() => week.value || (weekPending.value ? previousWeek.value : undefined))
+const displayedHome = computed(() => cached('home'))
+const displayedRanking = computed(() => cached('ranking'))
+const displayedWeek = computed(() => cached('week'))
 const activeGroup = computed(() => selectHomeGroup(displayedHome.value?.groups || [], selectedTab.value))
 const community = computed(() => activeGroup.value?.id === displayedHome.value?.groups[0]?.id ? displayedHome.value?.community || [] : [])
 const modules = computed(() => orderHomeModules(activeGroup.value?.modules || []).map(module =>
   module.source === 'rank' ? { ...module, comics: displayedRanking.value || [] } : module,
-))
-const pageRefreshing = computed(() => Boolean(displayedHome.value) && (
-  homePending.value
-  || (rankPending.value && previousRanking.value !== undefined && modules.value.some(module => module.source === 'rank'))
-  || (weekPending.value && previousWeek.value !== undefined && modules.value.some(module => module.source === 'week'))
 ))
 const continueAfter = computed(() => modules.value.findIndex(module => module.layout === 'hero'))
 const knownReadingComics = computed(() => [
@@ -158,13 +188,61 @@ useSeoMeta({ title: 'Discover · MANDO' })
 
 <template>
   <div class="page-container home-page">
-    <div
-      :inert="pageRefreshing"
-      :aria-busy="pageRefreshing"
+    <dialog
+      ref="ageDialog"
+      class="age-dialog"
+      aria-labelledby="age-question"
+      aria-describedby="age-explanation"
+      @click.self="ageDialog?.close()"
     >
+      <div class="age-dialog-card">
+        <p class="age-dialog-title">
+          {{ t('Age Verification') }}
+        </p>
+        <h2 id="age-question">
+          {{ t('Are you over 18 years old?') }}
+        </h2>
+        <p id="age-explanation">
+          {{ t('You need to confirm that you are over 18 years old to read adult content.') }}
+        </p>
+        <div class="age-dialog-actions">
+          <button
+            type="button"
+            @click="ageDialog?.close()"
+          >
+            {{ t('No') }}
+          </button>
+          <button
+            type="button"
+            @click="confirmAge"
+          >
+            {{ t('Yes') }}
+          </button>
+        </div>
+      </div>
+    </dialog>
+    <div>
       <header class="home-header">
         <div class="discover-heading">
-          <AppBrand /><NuxtLink
+          <AppBrand />
+          <button
+            v-if="showSwitch"
+            type="button"
+            role="switch"
+            class="nsfw-switch"
+            :aria-checked="nsfwEnabled === true"
+            :aria-haspopup="nsfwEnabled || ageConfirmed ? undefined : 'dialog'"
+            @click="requestContentMode"
+          >
+            <span class="nsfw-track">
+              <span
+                class="nsfw-thumb"
+                aria-hidden="true"
+              />
+              <span class="nsfw-label">NSFW</span>
+            </span>
+          </button>
+          <NuxtLink
             to="/search"
             class="icon-button"
             :aria-label="t('Search comics')"
@@ -175,68 +253,69 @@ useSeoMeta({ title: 'Discover · MANDO' })
           :selected-id="activeGroup?.id"
         />
       </header>
-      <ApiState
-        :error="homePending ? undefined : error"
-        :pending="homePending && !displayedHome"
-        @retry="refresh()"
-      />
-      <template v-if="displayedHome && (!error || homePending)">
-        <p
-          v-if="displayedHome.notice"
-          class="account-local-note"
-          role="status"
-        >
-          {{ t(displayedHome.notice) }}
-        </p>
-        <ClientOnly v-if="continueAfter === -1">
-          <HomeContinueReading :known-comics="knownReadingComics" />
-        </ClientOnly>
-        <template
-          v-for="(module, index) in modules"
-          :key="module.id"
-        >
-          <HomeModule
-            :module="module"
-            :group-id="activeGroup?.id"
-            :week="module.source === 'week' ? displayedWeek : undefined"
-            :week-day="selectedWeekDay"
-            :pending="module.source === 'rank' ? rankPending && !(pageRefreshing && displayedRanking) : module.source === 'week' ? weekPending && !(pageRefreshing && displayedWeek) : false"
-            :error="pageRefreshing ? undefined : module.source === 'rank' ? rankError : module.source === 'week' ? weekError : undefined"
-            @retry="retryModule(module.source)"
-            @select-week="selectedWeekDay = $event"
-          />
-          <ClientOnly v-if="index === continueAfter">
+      <div :aria-busy="homePending && !displayedHome">
+        <ApiState
+          :error="homePending || displayedHome ? undefined : error"
+          :pending="homePending && !displayedHome"
+          @retry="refresh()"
+        />
+        <template v-if="displayedHome">
+          <p
+            v-if="displayedHome.notice"
+            class="account-local-note"
+            role="status"
+          >
+            {{ t(displayedHome.notice) }}
+          </p>
+          <ClientOnly v-if="continueAfter === -1">
             <HomeContinueReading :known-comics="knownReadingComics" />
           </ClientOnly>
+          <template
+            v-for="(module, index) in modules"
+            :key="module.id"
+          >
+            <HomeViewportSection>
+              <HomeModule
+                :module="module"
+                :group-id="activeGroup?.id"
+                :week="module.source === 'week' ? displayedWeek : undefined"
+                :week-day="selectedWeekDay"
+                :pending="module.source === 'rank' ? rankPending && !displayedRanking : module.source === 'week' ? weekPending && !displayedWeek : false"
+                :error="module.source === 'rank' && !displayedRanking ? rankError : module.source === 'week' && !displayedWeek ? weekError : undefined"
+                @retry="retryModule(module.source)"
+                @select-week="selectedWeekDay = $event"
+              />
+            </HomeViewportSection>
+            <ClientOnly v-if="index === continueAfter">
+              <HomeContinueReading :known-comics="knownReadingComics" />
+            </ClientOnly>
+          </template>
+          <p
+            v-if="!modules.length && !community.length"
+            class="empty-state"
+          >
+            {{ t('No comics yet') }}
+          </p>
+          <HomeViewportSection v-if="community.length">
+            <section
+              class="catalog-section"
+            >
+              <SectionHeading
+                :title="t('You May Like')"
+                to="/more/community"
+                @navigate="rememberCollection({ id: 'community', title: t('You May Like'), groupId: activeGroup?.id, source: 'init', comics: community })"
+              /><div class="comic-grid explore-grid">
+                <ComicCard
+                  v-for="(comic, index) in community"
+                  :key="index"
+                  :comic="comic"
+                  compact
+                />
+              </div>
+            </section>
+          </HomeViewportSection>
         </template>
-        <p
-          v-if="!modules.length && !community.length"
-          class="empty-state"
-        >
-          {{ t('No comics yet') }}
-        </p>
-        <section
-          v-if="community.length"
-          class="catalog-section"
-        >
-          <SectionHeading
-            :title="t('You May Like')"
-            to="/more/community"
-            @navigate="rememberCollection({ id: 'community', title: t('You May Like'), groupId: activeGroup?.id, source: 'init', comics: community })"
-          /><div class="comic-grid explore-grid">
-            <ComicCard
-              v-for="comic in community"
-              :key="comic.id"
-              :comic="comic"
-              compact
-            />
-          </div>
-        </section>
-      </template>
+      </div>
     </div>
-    <ApiState
-      :pending="pageRefreshing"
-      overlay
-    />
   </div>
 </template>

@@ -6,9 +6,11 @@ const { t } = useLocale()
 const { sheet } = useSheet()
 const container = ref<HTMLElement>()
 const current = ref(0)
+const dotCount = computed(() => Math.min(props.comics.length, 5))
+const firstDot = computed(() => Math.max(0, Math.min(current.value - 2, props.comics.length - dotCount.value)))
 const hero = computed(() => props.comics[current.value])
 const ready = ref(false)
-const paused = ref(false)
+const reducedMotion = ref(false)
 const hovering = ref(false)
 const focused = ref(false)
 const visible = ref(true)
@@ -19,7 +21,7 @@ const canAdvance = computed(
     ready.value
     && active.value
     && props.comics.length > 1
-    && !paused.value
+    && !reducedMotion.value
     && !hovering.value
     && !focused.value
     && visible.value
@@ -44,11 +46,6 @@ function select(index: number) {
   current.value = count ? ((index % count) + count) % count : 0
   schedule()
 }
-function togglePlayback() {
-  paused.value = !paused.value
-  // Explicit play also works when the control holds keyboard focus.
-  if (!paused.value) focused.value = false
-}
 function focusIn(event: FocusEvent) {
   // A touch tap on a dot resets the timer without leaving autoplay paused.
   if (event.target instanceof HTMLElement && event.target.matches(':focus-visible')) focused.value = true
@@ -60,7 +57,7 @@ function visibilityChanged() {
   visible.value = document.visibilityState === 'visible'
 }
 function motionChanged() {
-  if (motionPreference?.matches) paused.value = true
+  reducedMotion.value = Boolean(motionPreference?.matches)
 }
 watch(canAdvance, schedule)
 watch(
@@ -69,7 +66,7 @@ watch(
 )
 onMounted(() => {
   motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
-  paused.value = motionPreference.matches
+  motionChanged()
   motionPreference.addEventListener('change', motionChanged)
   visibilityChanged()
   document.addEventListener('visibilitychange', visibilityChanged)
@@ -126,31 +123,19 @@ onDeactivated(() => {
       </div>
     </ComicLink>
     <div
-      v-if="comics.length > 1"
-      class="hero-controls"
+      v-if="hero"
+      class="hero-controls hero-dots"
     >
       <button
-        class="hero-playback"
-        :aria-label="t(paused ? 'Play slideshow' : 'Pause slideshow')"
-        @click="togglePlayback"
+        v-for="(_, slot) in dotCount"
+        :key="slot"
+        :class="{ active: firstDot + slot === current }"
+        :aria-label="`${t('Featured')} ${firstDot + slot + 1}`"
+        :aria-pressed="current === firstDot + slot"
+        @click="select(firstDot + slot)"
       >
-        <AppIcon
-          :name="paused ? 'Play' : 'Pause'"
-          :size="13"
-        />
+        <span />
       </button>
-      <div class="hero-dots">
-        <button
-          v-for="(item, index) in comics"
-          :key="item.id"
-          :class="{ active: index === current }"
-          :aria-label="`${t('Featured')} ${index + 1}`"
-          :aria-pressed="current === index"
-          @click="select(index)"
-        >
-          <span />
-        </button>
-      </div>
     </div>
   </section>
 </template>

@@ -4,7 +4,7 @@ import { contentError } from '~/utils/contentError'
 import { resumeChapter } from '~/utils/library'
 
 const { t, date } = useLocale()
-definePageMeta({ key: route => route.path })
+definePageMeta({ key: route => route.path, alias: ['/detail/:slug'] })
 const route = useRoute()
 const repo = useComicRepository()
 const preview = useComicPreview()
@@ -24,7 +24,7 @@ if (import.meta.server) {
   await request
   if (error.value || !detail.value) throw createError(contentError(error.value, 'this comic'))
 }
-const { favorites, history, toggle, saving, hydrateCollected, error: saveError } = useLibrary()
+const { favorites, history, resumeRoute, toggle, saving, hydrateCollected, error: saveError } = useLibrary()
 watch(detail, (value) => {
   if (value) hydrateCollected(value.id, Boolean(value.collected))
 }, { immediate: true })
@@ -185,7 +185,7 @@ useSeoMeta({
         v-if="detail"
         :comic="detail"
         :active="detailTab === 'Sneak Peek'"
-        :read-to="resume ? `/read/${comic.id}/${resume}` : undefined"
+        :read-to="resume ? resumeRoute(comic.id, resume) : undefined"
       />
       <section v-if="detailTab === 'More Like This'">
         <ApiState
@@ -257,7 +257,7 @@ useSeoMeta({
           <NuxtLink
             v-for="chapter in chapters"
             :key="chapter.id"
-            :to="'/read/' + comic.id + '/' + chapter.position"
+            :to="resumeRoute(comic.id, chapter.position)"
             class="episode-card"
             :class="{ visited: history[comic.id] && chapter.position === resume }"
             @click.capture="onChapterClick($event, chapter.position)"
@@ -303,7 +303,7 @@ useSeoMeta({
       >
         <NuxtLink
           v-if="resume"
-          :to="'/read/' + comic.id + '/' + resume"
+          :to="resumeRoute(comic.id, resume)"
           class="button primary"
           @click.capture="onChapterClick($event, resume)"
         >{{ t(history[comic.id] ? 'Continue reading' : 'Start reading')

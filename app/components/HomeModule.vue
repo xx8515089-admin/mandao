@@ -56,8 +56,8 @@ function rememberCollection() {
           :class="module.layout === 'grid' ? 'comic-grid' : 'catalog-rail'"
         >
           <ComicCard
-            v-for="comic in module.comics"
-            :key="comic.id"
+            v-for="(comic, index) in module.comics"
+            :key="index"
             :comic="comic"
             :compact="module.layout === 'rail'"
           />
@@ -68,7 +68,7 @@ function rememberCollection() {
         >
           <ComicLink
             v-for="(comic, index) in module.comics"
-            :key="comic.id"
+            :key="index"
             :comic="comic"
           >
             <span class="ranking-number">{{ index + 1 }}</span>
@@ -92,8 +92,8 @@ function rememberCollection() {
           tabindex="0"
         >
           <ComicLink
-            v-for="comic in module.comics"
-            :key="comic.id"
+            v-for="(comic, index) in module.comics"
+            :key="index"
             :comic="comic"
           >
             <ComicArt
@@ -123,8 +123,8 @@ function rememberCollection() {
           class="home-wide-rail"
         >
           <ComicLink
-            v-for="comic in module.comics"
-            :key="comic.id"
+            v-for="(comic, index) in module.comics"
+            :key="index"
             :comic="comic"
             class="home-wide-card"
           >

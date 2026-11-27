@@ -1,6 +1,7 @@
 import type { UserInfo } from '~/types/backend'
 import { validateAuthPassword } from '~/utils/emailAuth'
 import { ApiError } from '~/utils/api'
+import { loginFields } from '~~/shared/entryAttribution'
 
 interface Session { authenticated: boolean, sessionKey: string | null }
 interface Login { info: UserInfo, sessionKey: string }
@@ -10,6 +11,7 @@ export function useAccount() {
   const { user, initialized, accountError, revision, sessionKey } = binding
   const api = useApi()
   const authApi = useApi('auth')
+  const { $entry } = useNuxtApp()
   const request = useRequestFetch()
   const loggedIn = computed(() => Boolean(user.value))
   const isMember = computed(() => user.value?.member === 1)
@@ -30,7 +32,7 @@ export function useAccount() {
     initialized.value = true
     const version = revision.value
     try {
-      const session = await request<Session>('/api/session', { retry: 0 })
+      const session = await request<Session>('/api/session', { retry: 0, timeout: 8000 })
       if (binding.checkSignal() || version !== revision.value) return
       if (session.authenticated && session.sessionKey) {
         sessionKey.value = session.sessionKey
@@ -69,19 +71,20 @@ export function useAccount() {
     accountError.value = ''
     binding.confirmationRequired.value = false
     binding.showNotice.value = false
+    $entry.acceptLoginChannel(data.info.channelId)
     revision.value++
     binding.publish()
   }
-  async function login(email: string, password: string) {
+  async function login(email: string, password: string, fields = loginFields($entry.currentAttribution())) {
     validateAuthPassword(password)
     return authAction(async () => {
-      const result = await api<Login>('/api/user/register', { method: 'POST', body: { type: 'email', accountId: email.trim(), email: email.trim(), password } })
+      const result = await api<Login>('/api/user/register', { method: 'POST', body: { type: 'email', accountId: email.trim(), email: email.trim(), password, ...fields } })
       acceptLogin(result.data)
     })
   }
-  async function loginGoogle(accessToken: string, nonce: string) {
+  async function loginGoogle(accessToken: string, nonce: string, fields = loginFields($entry.currentAttribution())) {
     return authAction(async () => {
-      const result = await authApi<Login>('/google', { method: 'POST', body: { accessToken, nonce } })
+      const result = await authApi<Login>('/google', { method: 'POST', body: { accessToken, nonce, ...fields } })
       acceptLogin(result.data)
     })
   }

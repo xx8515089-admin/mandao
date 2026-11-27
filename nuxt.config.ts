@@ -1,5 +1,8 @@
 export default defineNuxtConfig({
   modules: ['@nuxt/eslint'],
+  // Dev renders the shell immediately instead of waiting for SSR/API requests.
+  // Production server builds retain SSR; static releases already use the SPA path.
+  $development: { ssr: false },
   ssr: process.env.NUXT_STATIC_BUILD !== 'true',
   devtools: { enabled: false },
   app: {
@@ -8,6 +11,9 @@ export default defineNuxtConfig({
     head: {
       title: 'MANDO — Your next great read',
       htmlAttrs: { lang: 'en-US' },
+      style: [
+        { key: 'app-canvas', textContent: 'html{background-color:#08090b}body{margin:0}', tagPriority: 'critical' },
+      ],
       meta: [
         {
           name: 'description',

@@ -3,12 +3,13 @@ import { useComicRepository } from '~/services/comics'
 import { normalizeQuery, queryText } from '~/utils/catalog'
 
 definePageMeta({ alias: '/genres' })
-const { t, locale } = useLocale()
+const { t } = useLocale()
+const catalogContext = useCatalogContext()
 const { revision } = useAccount()
 
 const route = useRoute()
 const repo = useComicRepository()
-const genreRequest = useAsyncData('catalog-genres', () => repo.genres(), { watch: [locale, revision], lazy: true })
+const genreRequest = useAsyncData('catalog-genres', () => repo.genres(), { watch: [catalogContext, revision], lazy: true })
 const { data: genreData, error: genreError, refresh: refreshGenres, status: genreStatus } = genreRequest
 const genreOptions = computed(() => {
   const options = [{ value: 'All', label: 'All' }, ...(genreData.value || []).map(g => ({ value: repo.isMock ? g.genre || '' : String(g.id), label: g.genre || '' }))]
@@ -24,7 +25,7 @@ const pageSize = 21
 // Query identity is independent of labels arriving asynchronously. Different
 // filters also need distinct Nuxt keys during overlapping route transitions.
 const queryKey = computed(() => JSON.stringify([queryText(route.query.genre), queryText(route.query.status), queryText(route.query.sort)]))
-const listKey = computed(() => `explore-comics:${JSON.stringify([locale.value, revision.value, queryKey.value])}`)
+const listKey = computed(() => `explore-comics:${JSON.stringify([catalogContext.value, revision.value, queryKey.value])}`)
 const genreRow = shallowRef<HTMLDivElement | null>(null)
 let genreObserver: ResizeObserver | undefined
 function revealGenre() {

@@ -1,5 +1,4 @@
 import { useComicRepository } from '~/services/comics'
-import type { HomeFeed, HomePageSnapshot } from '~/types/home'
 
 export default defineNuxtPlugin({
   name: 'home-locale-refresh',
@@ -8,29 +7,24 @@ export default defineNuxtPlugin({
     const { locale } = useLocale()
     const context = useCatalogContext()
     const repo = useComicRepository()
-    const snapshot = useState<HomePageSnapshot>('home-page-data', () => ({ context: context.value }))
+    const { restore, save } = useHomeCache()
     const homeScroll = useState('home-scroll-position', () => 0)
-    const { data: home } = useNuxtData<HomeFeed>('home-comics')
     let request = 0
 
     // Runs even before the first visit to Home or while Home is deactivated.
-    // Invalidate synchronously so page watchers join the same fresh request.
+    // Start early so the page can join the same fresh request.
     watch(locale, async () => {
       const currentRequest = ++request
       const requestedContext = context.value
-      snapshot.value = { context: requestedContext }
       homeScroll.value = 0
-      home.value = undefined
-      repo.invalidateHome()
+      restore(requestedContext)
       try {
-        const data = await repo.home()
+        const data = await repo.home(true)
         if (currentRequest !== request || requestedContext !== context.value) return
-        snapshot.value = { ...snapshot.value, context: requestedContext, home: data }
-        home.value = data
+        save(requestedContext, { home: data })
       }
       catch {
-        // Leave the new-language cache empty so Home's normal error/retry flow
-        // can retry. Never restore the previous language's data on failure.
+        // Home handles request errors when no snapshot is available.
       }
     }, { flush: 'sync' })
   },

@@ -3,9 +3,9 @@ export function createRequestCache(limit = 40, now = Date.now) {
   const values = new Map<string, { expires: number, value: unknown }>()
   const pending = new Map<string, Promise<unknown>>()
 
-  function read<T>(key: string, load: () => Promise<T>, ttl: number): Promise<T> {
+  function read<T>(key: string, load: () => Promise<T>, ttl: number, fresh = false): Promise<T> {
     const cached = values.get(key)
-    if (cached && cached.expires > now()) return Promise.resolve(cached.value as T)
+    if (!fresh && cached && cached.expires > now()) return Promise.resolve(cached.value as T)
     values.delete(key)
     const running = pending.get(key)
     if (running) return running as Promise<T>

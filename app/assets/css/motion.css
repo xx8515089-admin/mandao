@@ -3,6 +3,31 @@
   --motion-normal: 240ms;
   --motion-slow: 340ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --press-fill: color-mix(in srgb, var(--orange) 18%, var(--surface));
+}
+
+/* Use the theme accent wherever an enabled control is pressed. */
+:where(
+    button,
+    a[href],
+    summary,
+    select,
+    [role='button'],
+    input:is([type='button'], [type='submit'], [type='reset'], [type='radio'], [type='checkbox']),
+    label:has(> input:is([type='radio'], [type='checkbox']):not(:disabled))
+  ):not(:disabled):not([aria-disabled='true']):active {
+  background-color: var(--press-fill);
+  color: var(--press-ink, var(--orange));
+}
+.button.primary,
+.purchase-pay,
+.setting-switch[aria-checked='true'] {
+  --press-fill: color-mix(in srgb, var(--orange) 88%, var(--ink));
+  --press-ink: var(--accent-ink);
+}
+.cover-link:active {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
 }
 
 /* Shared feedback for mouse, touch, and keyboard interactions. */
@@ -67,10 +92,6 @@
 }
 .cover-link:focus-visible > .comic-art {
   transform: scale(1.035);
-}
-.me-row:active,
-.sheet-options > button:active {
-  background-color: var(--accent-soft);
 }
 .setting-switch {
   transition: background-color var(--motion-normal) ease;

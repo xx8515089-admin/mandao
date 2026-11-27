@@ -26,6 +26,20 @@ export function unlockChapterPosition(value: unknown): number | undefined {
   return Number.isSafeInteger(position) ? position : undefined
 }
 
+export function readerUnlockComic(path: string, position: unknown): string | undefined {
+  const match = /^\/read\/([\w-]+)\/([1-9]\d*)\/?$/.exec(path)
+  const chapter = unlockChapterPosition(match?.[2])
+  if (chapter !== undefined && chapter === position) return match?.[1]
+}
+
+export function readerPurchaseBackSteps(path: string, back: unknown, sheetOriginBack: unknown): number {
+  const isPage = (value: unknown): value is string => typeof value === 'string' && /^\/(?![/\\])/.test(value)
+  const isSamePage = (value: string) => value.split(/[?#]/, 1)[0]?.replace(/\/$/, '') === path.replace(/\/$/, '')
+  if (!isPage(back)) return 0
+  if (!isSamePage(back)) return 1
+  return isPage(sheetOriginBack) && !isSamePage(sheetOriginBack) ? 2 : 0
+}
+
 export function loginChapterTarget(path: string, value: unknown) {
   const position = unlockChapterPosition(value)
   const match = /^\/(?:comic\/([\w-]+)|read\/([\w-]+)\/[1-9]\d*)\/?$/.exec(path)

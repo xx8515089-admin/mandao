@@ -35,6 +35,7 @@ test('production proxy preserves the API contract and isolates user sessions', {
     }
     const legacyFields = ['account_id', 'comics_id', 'chapter_id', 'chapter_ids', 'page_size', 'search_title', 'search_genre', 'search_state', 'comics_name', 'verify_email', 'order_id']
     for (const field of legacyFields) {
+      if (field === 'page_size' && requestUrl.pathname.endsWith('/api/comics/collect/list')) continue
       if (requestUrl.searchParams.has(field) || Object.hasOwn(json, field)) contractErrors.push(`${requestUrl.pathname}: legacy request field ${field}`)
     }
     if (requestUrl.pathname.endsWith('/comics/details') && !requestUrl.searchParams.has('comicsId')) contractErrors.push('details requires comicsId')
@@ -105,6 +106,37 @@ test('production proxy preserves the API contract and isolates user sessions', {
       return
     }
     res.setHeader('Content-Type', 'application/json')
+    if (mode === 'payment') {
+      const payloads: Record<string, unknown> = {
+        '/api/config/pay/way': [{ id: 1, name: 'Stripe', status: 1 }, { id: 2, name: 'Pay Pal', status: 1 }, { id: 3, name: 'Airwallex', status: 1 }, { id: 4, name: 'Apple Pay', status: 1 }],
+        '/api/config/goods': {
+          disposable_coin: [{ id: 11, coin: 100, award_coin: 20, cost: '9.99' }],
+          coin: [],
+          member: [{
+            id: 21, title: 'Fixture weekly membership', week: 1, cost: '19.99',
+            payName: requestUrl.searchParams.get('payName'), currency: 'USD',
+            firstPeriodCost: requestUrl.searchParams.has('payName') ? '19.99' : null,
+            priceFinal: requestUrl.searchParams.has('payName'), taxPending: false,
+          }],
+        },
+        '/payment/subscription/list': { active: [{ orderId: 'member-fixture', memberId: 21, name: 'Fixture active membership', payName: 'Stripe', status: 1, autoRenew: 1, canCancel: 1, canRefund: 1, refundMethod: 2 }], inactive: [] },
+        '/payment/subscription/plan/change/list': {
+          currentMemberId: 21, selectedMemberId: 22, canChange: 1, changeScheduled: 1, changeStatus: 2, effectiveDate: '2026-12-17',
+          plans: [{ memberId: 21, title: 'Fixture weekly membership', periodWeeks: 1, canSelect: 0 }, { memberId: 22, title: 'Fixture quarterly membership', periodWeeks: 12, priceText: '$49.99', canSelect: 1 }],
+        },
+        '/payment/subscription/price/list': [
+          { id: 21, payName: 'Stripe', currency: 'USD', week: 1, firstPeriodCost: 6.99, renewalCost: 19.99, priceFinal: true },
+          { id: 22, payName: 'Stripe', currency: 'USD', week: 12, firstPeriodCost: 37.8, renewalCost: 83.99, priceFinal: true },
+        ],
+        '/api/comics/collect/list': { list: [{ id: 6376, title: 'Saved fixture' }], totality: 31 },
+        '/payment/subscription/refund/list': [{ id: 1, requestNo: 'refund-fixture', orderId: 'member-fixture', status: 0, refundAmount: 19.99 }],
+      }
+      const entry = Object.entries(payloads).find(([path]) => requestUrl.pathname.endsWith(path))
+      if (entry) {
+        res.end(JSON.stringify({ code: 0, data: entry[1] }))
+        return
+      }
+    }
     if (mode.startsWith('encrypted-')) {
       const payload = mode === 'encrypted-login'
         ? { code: 0, data: { authorization: 'encrypted-login-token', info: { id: 91, nickname: 'Encrypted reader', authorization: 'nested-token-must-not-leak' } } }
@@ -144,7 +176,7 @@ test('production proxy preserves the API contract and isolates user sessions', {
     if (requestUrl.pathname.endsWith('/coinRecord/list') || requestUrl.pathname.endsWith('/orderRecord/list')) {
       const page = Number(requestUrl.searchParams.get('page'))
       const pageSize = Number(requestUrl.searchParams.get('pageSize'))
-      const all = Array.from({ length: 45 }, (_, index) => ({ id: index + 1, recordInfo: `Fixture coin record ${index + 1}`, coin: '-50', balance: '100', createdAt: '2026-06-17', orderId: `fixture-order-${index + 1}`, money: 9.99, status: 1 }))
+      const all = Array.from({ length: 45 }, (_, index) => ({ id: index + 1, recordInfo: `Fixture coin record ${index + 1}`, coin: '-50', balance: '100', createdAt: '2026-06-17', orderId: `fixture-order-${index + 1}`, money: 9.99, status: 1, type: index % 3 === 0 ? 3 : index % 3 === 1 ? 1 : 2, isRefund: index === 2 ? 1 : 0 }))
       res.end(JSON.stringify({ code: 0, data: { records: all.slice((page - 1) * pageSize, page * pageSize), total: all.length, page, pageSize } }))
       return
     }
@@ -257,9 +289,9 @@ test('production proxy preserves the API contract and isolates user sessions', {
     assert.equal(requests.length, beforeGoogle, 'invalid Google credentials must never reach registration')
   }
   assert.equal((await googleAuth({ accessToken: 'fixture-valid', nonce: 'wrong-nonce' })).status, 401)
-  const googleLogin = await googleAuth({ accessToken: 'fixture-valid', nonce, accountId: 'forged-id', email: 'forged@example.test' }, googleHeaders, '?accountId=forged-id&email=forged@example.test')
+  const googleLogin = await googleAuth({ accessToken: 'fixture-valid', nonce, accountId: 'forged-id', email: 'forged@example.test', channelId: 'promo', click_id: 'click-42', pixel_id: 'pixel-7' }, googleHeaders, '?accountId=forged-id&email=forged@example.test')
   assert.equal(googleLogin.status, 200)
-  assert.deepEqual(JSON.parse(requests.at(-1)!.body), { type: 'google', accountId: 'verified-google-id', email: 'verified@gmail.com', nickname: 'Verified Reader', profile: 'https://example.test/avatar.png' })
+  assert.deepEqual(JSON.parse(requests.at(-1)!.body), { type: 'google', accountId: 'verified-google-id', email: 'verified@gmail.com', nickname: 'Verified Reader', profile: 'https://example.test/avatar.png', channelId: 'promo', click_id: 'click-42', pixel_id: 'pixel-7' })
   assert.equal(new URL(requests.at(-1)!.url, base).searchParams.has('accountId'), false)
   assert.match(googleLogin.headers.get('set-cookie')!, /mando-session=test-google-token/)
   const googleResult = await googleLogin.json()
@@ -296,7 +328,13 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.equal(requests.at(-1).headers.device, 'web')
   assert.equal(requests.at(-1).headers['r-18'], '0')
   assert.equal(requests.at(-1).headers['x-channel-id'], 'test-channel')
+  assert.equal(requests.at(-1).headers.channelid, 'test-channel')
   assert.ok(!requests.at(-1).url.includes('/comics-planet'))
+
+  for (const [preference, expected] of [['true', '1'], ['false', '0'], ['invalid', '0']]) {
+    await call('/api/comics/rank', { headers: { Cookie: `mando-nsfw=${preference}` } })
+    assert.equal(requests.at(-1)!.headers['r-18'], expected)
+  }
 
   const quoted = await call('/api/comics/chapter/calculate?comicsId=10&chapterIds=201&chapterIds=209&comics_language=pt', { headers: { Cookie: auth } })
   assert.equal(quoted.status, 200)
@@ -334,6 +372,9 @@ test('production proxy preserves the API contract and isolates user sessions', {
     ['/api/user/sendVerifyCode', { email: 'fixture@example.test' }],
     ['/api/user/resetEmailPassword', { email: 'fixture@example.test', password: 'fixture-password', code: '123456' }],
     ['/payment/subscription/cancel', { orderId: 'fixture-order' }],
+    ['/api/payment/coin', { coinId: 11, payName: 'Pay Pal', targetUrl: `${base}/payment/result`, cancelUrl: `${base}/payment/result?cancelled=1` }],
+    ['/api/payment/member', { memberId: 21, payName: 'Stripe', expectedAmount: '9.990', discounts: '1', targetUrl: `${base}/payment/result`, cancelUrl: `${base}/payment/result?cancelled=1` }],
+    ['/payment/subscription/refund/apply', { orderId: 'fixture-order', reason: 'Accidental purchase' }],
     ['/api/feedback', { email: 'edited@example.test', content: 'Fixture order feedback only', orderId: '0009007199254740993' }],
   ] as const) {
     const result = await call(path, { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify(body) })
@@ -387,6 +428,60 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.equal(nextRecords.total, 45)
   const ordersHtml = await (await fetch(`${base}/account/orders`, { headers: { Cookie: auth } })).text()
   assert.match(ordersHtml, /aria-label="Pages"/, 'order history retains its existing page navigation')
+  const visibleOrders = ordersHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
+  assert.equal([...visibleOrders.matchAll(/class="order-record"/g)].length, 13, 'only comic coin and membership orders render, while pagination retains the server total')
+  assert.match(visibleOrders, /Refunded/, 'a refunded order is labelled as refunded instead of paid')
+  assert.doesNotMatch(visibleOrders, /fixture-order-1(?:\s|<)/, 'other business orders are excluded')
+
+  mode = 'payment'
+  const checkoutStart = requests.length
+  const rechargeHtml = await (await fetch(`${base}/recharge`)).text()
+  assert.match(rechargeHtml, /Pay Pal/)
+  assert.match(rechargeHtml, /Airwallex/)
+  assert.match(rechargeHtml, /Bonus included/)
+  assert.doesNotMatch(rechargeHtml, /class="purchase-way[^>]*>[^]*?Apple Pay[^]*?<\/label>/)
+  const goodsRequest = requests.slice(checkoutStart).find(req => req.url.includes('/api/config/goods?'))!
+  assert.equal(new URL(goodsRequest.url, base).searchParams.get('discounts'), '0', 'rendering checkout never claims a discount')
+  assert.equal(goodsRequest.headers.device, 'web')
+  const quotedCatalog = await (await call('/api/config/goods?discounts=0&payName=Pay%20Pal', { headers: authHeaders })).json()
+  assert.equal(quotedCatalog.data.member[0].firstPeriodCost, '19.99')
+  const quoteRequest = requests.at(-1)!
+  assert.equal(new URL(quoteRequest.url, base).searchParams.get('payName'), 'Pay Pal')
+  assert.equal(quoteRequest.headers.authorization, 'test-raw-token')
+  assert.equal(quoteRequest.headers.channelid, 'test-channel')
+  const beforeClaim = requests.length
+  for (const catalog of ['/api/config/goods', '/payment/subscription/price/list']) {
+    assert.equal((await (await call(`${catalog}?discounts=1`)).json()).code, -401)
+    assert.equal((await (await call(`${catalog}?discounts=1`, { headers: { Cookie: auth } })).json()).code, -409)
+  }
+  assert.equal(requests.length, beforeClaim)
+  const claimedCatalog = await (await call('/api/config/goods?discounts=1&payName=Pay%20Pal', { headers: authHeaders })).json()
+  assert.equal(claimedCatalog.code, 0)
+  assert.equal(new URL(requests.at(-1)!.url, base).searchParams.get('discounts'), '1')
+  const subscriptionHtml = await (await fetch(`${base}/account/subscription`, { headers: { Cookie: auth } })).text()
+  assert.match(subscriptionHtml, /Fixture active membership/)
+  assert.match(subscriptionHtml, /Fixture quarterly membership/)
+  assert.match(subscriptionHtml, /Request refund/)
+  assert.match(subscriptionHtml, /Refund requested/)
+  assert.match(subscriptionHtml, /Plan change scheduled/)
+  assert.ok(!subscriptionHtml.includes('class="purchase-panel'), 'the management page does not repeat the recharge cards')
+  assert.ok(subscriptionHtml.includes('href="/recharge?type=member"'), 'management opens the styled recharge page to choose a plan')
+  assert.ok(!subscriptionHtml.includes('name="subscription-plan"'), 'management no longer renders a second plan selector')
+  const signedInMeHtml = await (await fetch(`${base}/me`, { headers: { Cookie: auth } })).text()
+  assert.ok(signedInMeHtml.includes('href="/recharge?type=member"'), 'View plans opens the recharge layout')
+  assert.ok(signedInMeHtml.includes('href="/account/subscription"'), 'membership management remains separately reachable')
+  const libraryStart = requests.length
+  const libraryHtml = await (await fetch(`${base}/bookshelf`, { headers: { Cookie: auth } })).text()
+  const collectionRequest = requests.slice(libraryStart).find(req => req.url.includes('/api/comics/collect/list?'))!
+  assert.equal(new URL(collectionRequest.url, base).searchParams.get('page_size'), '21')
+  assert.ok(/Saved\s*<span\b[^>]*>31<\/span>/.test(libraryHtml), 'the initial Saved badge shows the server total')
+  const memberHtml = await (await fetch(`${base}/recharge?type=member`, { headers: { Cookie: auth } })).text()
+  const visibleMember = memberHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
+  assert.ok(visibleMember.includes('$83.99') && visibleMember.includes('12 weeks'), 'the target plan displays the renewal quote and billing cycle')
+  assert.ok(!/Current plan|Scheduled|Refund requests/.test(visibleMember), 'subscription status stays on the management page')
+  assert.ok(!/\$37\.80|Pay Now/.test(visibleMember), 'existing subscribers do not see first payment pricing or the purchase button')
+  assert.equal(requests.findLast(req => req.url.includes('/payment/subscription/refund/list?'))!.headers.authorization, 'test-raw-token')
+  mode = 'success'
 
   mode = 'expired'
   const expired = await call('/api/user/info', { headers: { Cookie: auth } })
@@ -428,6 +523,9 @@ test('production proxy preserves the API contract and isolates user sessions', {
   const otherCookie = 'mando-session=other-account'
   const otherSessionKey = createHash('sha256').update('other-account').digest('hex')
   const guardedWrites = [
+    ['/api/payment/member', { memberId: 21, payName: 'Stripe' }],
+    ['/api/payment/coin', { coinId: 11, payName: 'Stripe' }],
+    ['/payment/subscription/refund/apply', { orderId: 'fixture-order', reason: 'Accidental purchase' }],
     ['/api/comics/chapter/buy', { chapterId: 236974 }],
     ['/payment/member', { memberId: 1, payName: 'Fixture' }],
     ['/payment/coin', { coinId: 1, payName: 'Fixture' }],
@@ -564,8 +662,30 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.equal([...html.matchAll(/<button[^>]*data-home-tab=/g)].length, 3, 'home tabs switch local state using buttons')
   assert.doesNotMatch(html, /href="\/\?tab=/, 'home tabs must not generate query-string navigation')
   const homeMarkup = html.match(/<main\b[\s\S]*?<\/main>/)![0]
+  assert.doesNotMatch(homeMarkup, /role="switch"/)
+  for (const [query, cookie, enabled] of [
+    ['channelId=abc', '', true],
+    ['channelId=abc&comics=0', 'mando-nsfw=true', false],
+    ['channelId=abc', 'mando-channel=abc; mando-nsfw=false', false],
+    ['channelId=abc', 'mando-channel=original; mando-nsfw=false', false],
+    ['channelId=abc&comics=1', 'mando-channel=abc; mando-nsfw=false', true],
+  ] as const) {
+    const start = requests.length
+    const response = await fetch(`${base}/?${query}`, { headers: { Cookie: cookie } })
+    if (cookie.includes('mando-channel=original'))
+      assert.doesNotMatch(response.headers.get('set-cookie') || '', /mando-channel=abc/)
+    assert.match(await response.text(), new RegExp(`role="switch"[^>]*aria-checked="${enabled}"`))
+    const catalog = requests.slice(start).filter(req => req.url.includes('/api/comics/'))
+    assert.ok(catalog.length > 0)
+    for (const req of catalog) {
+      assert.equal(req.headers['r-18'], enabled ? '1' : '0')
+      assert.equal(new URL(req.url, base).searchParams.get('channelId'), 'abc')
+    }
+  }
   assert.doesNotMatch(homeMarkup, /Manhwa Only Comic/, 'inactive groups must not be mixed into the first tab')
-  const manhwaMarkup = (await (await fetch(`${base}/?tab=3`)).text()).match(/<main\b[\s\S]*?<\/main>/)![0]
+  const manhwaMarkup = (await (await fetch(`${base}/?tab=3`, { headers: { Cookie: 'mando-nsfw=true', Referer: base } })).text()).match(/<main\b[\s\S]*?<\/main>/)![0]
+  assert.match(manhwaMarkup, /role="switch"[^>]*aria-checked="true"/)
+  assert.equal(requests.findLast(req => req.url.includes('/api/comics/init?'))!.headers['r-18'], '1')
   assert.match(manhwaMarkup, /Manhwa Only Comic/)
   assert.doesNotMatch(manhwaMarkup, /Layout Comic|Actual Rank Comic/)
   assert.deepEqual([...manhwaMarkup.matchAll(/data-home-module="([^"]+)"/g)].map(match => match[1]), ['3-30'])
@@ -618,8 +738,15 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.match(detailHtml, /href="\/read\/1\/1"/, 'reading becomes available from the loaded chapter list')
   assert.equal(requests.slice(detailStart).filter(req => req.url.includes('/comics/details?')).length, 1)
   assert.ok(!requests.slice(detailStart).some(req => req.url.includes('/comics/similar?')), 'recommendations prefetch on the client without blocking server-rendered details')
-  const readerResponse = await fetch(`${base}/read/1/1`)
+  const readerStart = requests.length
+  const readerResponse = await fetch(`${base}/comics/1/11?channelId=reader&comics=1&readType=1&scrollTop=24`)
   assert.equal(readerResponse.status, 200)
+  assert.equal(new URL(readerResponse.url).pathname, '/read/1/1')
+  assert.equal(new URL(readerResponse.url).searchParams.get('scrollTop'), '24')
+  for (const req of requests.slice(readerStart).filter(req => req.url.includes('/api/comics/'))) {
+    assert.equal(req.headers['r-18'], '1')
+    assert.equal(new URL(req.url, base).searchParams.get('channelId'), 'reader')
+  }
   assert.match(await readerResponse.text(), /first.webp/)
   const chapterRequest = requests.findLast(req => req.url.includes('/chapter/details?'))!
   assert.equal(new URL(chapterRequest.url, 'http://fixture').searchParams.get('chapterId'), '11')

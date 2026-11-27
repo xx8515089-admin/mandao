@@ -4,7 +4,7 @@ import { historyResumeChapter as resumeChapter } from '~/utils/library'
 const { t, localeTag } = useLocale()
 
 const { data: recentData, error, refresh, status, page, total } = useRecentLibrary()
-const { history, storageAvailable } = useLibrary()
+const { history, resumeRoute, storageAvailable } = useLibrary()
 const recent = computed(() => recentData.value.list)
 function readTime(id: string) {
   const value = history.value[id]?.updatedAt
@@ -53,7 +53,7 @@ useSeoMeta({ title: 'Reading history · MANDO' })
       <template v-if="recent.length">
         <NuxtLink
           class="history-continue"
-          :to="`/read/${recent[0]!.id}/${resumeChapter(recent[0]!, history[recent[0]!.id])}`"
+          :to="resumeRoute(recent[0]!.id, resumeChapter(recent[0]!, history[recent[0]!.id]))"
         ><AppIcon name="BookOpen" /><span><small>{{ t('CONTINUE READING') }}</small><strong>{{ t(recent[0]!.title) }} ·
           {{ t(`Ch. ${resumeChapter(recent[0]!, history[recent[0]!.id])}`) }}</strong></span><AppIcon name="ArrowRight" /></NuxtLink>
         <div class="history-list">
@@ -87,7 +87,7 @@ useSeoMeta({ title: 'Reading history · MANDO' })
                 :aria-label="t(`${comic.title} chapter progress`)"
               /><NuxtLink
                 class="history-read"
-                :to="`/read/${comic.id}/${resumeChapter(comic, history[comic.id])}`"
+                :to="resumeRoute(comic.id, resumeChapter(comic, history[comic.id]))"
               >{{ t('Continue reading') }}<AppIcon
                 name="ArrowRight"
                 :size="15"

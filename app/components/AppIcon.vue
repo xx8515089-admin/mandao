@@ -49,6 +49,8 @@ import LogOut from 'lucide-vue-next/dist/esm/icons/log-out.js'
 import Receipt from 'lucide-vue-next/dist/esm/icons/receipt.js'
 import Globe from 'lucide-vue-next/dist/esm/icons/globe.js'
 import Lock from 'lucide-vue-next/dist/esm/icons/lock.js'
+import Eye from 'lucide-vue-next/dist/esm/icons/eye.js'
+import EyeOff from 'lucide-vue-next/dist/esm/icons/eye-off.js'
 import Trash2 from 'lucide-vue-next/dist/esm/icons/trash-2.js'
 
 const icons = {
@@ -101,6 +103,8 @@ const icons = {
   Receipt,
   Globe,
   Lock,
+  Eye,
+  EyeOff,
   Trash2,
 }
 defineProps<{ name: keyof typeof icons, size?: number }>()

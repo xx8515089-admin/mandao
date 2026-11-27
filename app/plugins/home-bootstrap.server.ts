@@ -8,9 +8,10 @@ export default defineNuxtPlugin({
   name: 'home-bootstrap',
   dependsOn: ['comics-init'],
   setup(nuxtApp) {
+    const { warmed } = useHomeCache()
     const requests: { home?: Promise<HomeFeed>, ranking?: Promise<Comic[]> } = {}
     nuxtApp.hook('app:created', () => {
-      if (useRoute().path !== '/') return
+      if (useRoute().path !== '/' || warmed.value) return
       const repo = useComicRepository()
       requests.home = repo.home()
       requests.ranking = repo.rank()

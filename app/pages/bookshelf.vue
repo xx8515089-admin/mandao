@@ -6,7 +6,7 @@ definePageMeta({ alias: '/label' })
 const { t, locale } = useLocale()
 const { loggedIn, revision } = useAccount()
 const repo = useComicRepository()
-const { favorites, history, hydrateCollected, collectionVersion, removeHistory, removeCollected, saving, error: editError } = useLibrary()
+const { favorites, history, historyKey, resumeRoute, hydrateCollected, collectionVersion, removeHistory, removeCollected, saving, error: editError } = useLibrary()
 const tab = ref('recent')
 const editing = ref(false)
 const selectedIds = ref<string[]>([])
@@ -16,23 +16,36 @@ function finishEditing() {
   selectedIds.value = []
   editError.value = ''
 }
-watch([tab, revision], finishEditing)
+watch([tab, revision, historyKey], finishEditing)
 const { openSheet } = useSheet()
 watch([tab, loggedIn], ([selected, authenticated]) => {
   if (selected === 'saved' && !authenticated && !repo.isMock) openSheet('login')
 })
 const savedPage = ref(1)
+const savedScope = computed(() => JSON.stringify([loggedIn.value, revision.value, locale.value]))
+const collectionKey = computed(() => `collection-comics:${savedScope.value}:${savedPage.value}`)
+const lastSavedCount = ref<{ scope: string, total: number }>()
+watch(savedScope, () => {
+  savedPage.value = 1
+}, { flush: 'sync' })
 const { data: recentData, error: recentError, refresh: refreshRecent, status: recentStatus, page: recentPage, total: recentTotal } = useRecentLibrary()
-const { data: collection, error: savedError, refresh: refreshSaved, status: savedStatus } = useAsyncData('collection-comics', async () => {
-  if (repo.isMock) return { list: (await repo.list()).filter(c => favorites.value.includes(c.id)), total: favorites.value.length }
-  if (!loggedIn.value || tab.value !== 'saved') return { list: [], total: 0 }
-  const account = revision.value
-  const result = await repo.collection(savedPage.value)
-  if (account === revision.value) result.list.forEach(comic => hydrateCollected(comic.id, true))
-  return result
-}, { watch: [loggedIn, revision, locale, savedPage, tab, collectionVersion, ...(repo.isMock ? [favorites] : [])], lazy: true })
+const { data: collectionData, error: savedError, refresh: refreshSaved, status: savedStatus } = useAsyncData(collectionKey, async () => {
+  const key = collectionKey.value
+  const version = collectionVersion.value
+  const result = repo.isMock
+    ? { list: (await repo.list()).filter(c => favorites.value.includes(c.id)), total: favorites.value.length }
+    : loggedIn.value ? await repo.collection(savedPage.value) : { list: [], total: 0 }
+  if (!repo.isMock && key === collectionKey.value && version === collectionVersion.value) {
+    result.list.forEach(comic => hydrateCollected(comic.id, true))
+  }
+  return { key, ...result }
+}, { watch: [collectionVersion, ...(repo.isMock ? [favorites] : [])], lazy: true })
+const collection = computed(() => collectionData.value?.key === collectionKey.value ? collectionData.value : undefined)
+watch(collection, (value) => {
+  if (value) lastSavedCount.value = { scope: savedScope.value, total: value.total }
+}, { immediate: true })
 const saved = computed(() => (collection.value?.list || []).filter(comic => favorites.value.includes(comic.id)))
-const savedTotal = computed(() => Math.max(0, (collection.value?.total || 0) - ((collection.value?.list.length || 0) - saved.value.length)))
+const savedTotal = computed(() => collection.value?.total ?? (lastSavedCount.value?.scope === savedScope.value ? lastSavedCount.value.total : undefined))
 const recent = computed(() => recentData.value.list)
 const shown = computed(() => tab.value === 'saved' ? saved.value : recent.value)
 const error = computed(() => tab.value === 'saved' ? savedError.value : recentError.value)
@@ -93,7 +106,7 @@ useSeoMeta({ title: 'Library · MANDO' })
         :disabled="busy"
         @click="tab = 'saved'"
       >
-        {{ t('Saved') }}<span>{{ savedTotal }}</span>
+        {{ t('Saved') }}<span v-if="savedTotal !== undefined">{{ savedTotal }}</span>
       </button>
       <button
         class="library-edit"
@@ -187,7 +200,7 @@ useSeoMeta({ title: 'Library · MANDO' })
             <ComicCard :comic="comic" />
             <NuxtLink
               v-if="tab === 'recent' && !editing"
-              :to="'/read/' + comic.id + '/' + resumeChapter(comic, history[comic.id])"
+              :to="resumeRoute(comic.id, resumeChapter(comic, history[comic.id]))"
               class="reading-resume"
             >{{ t('Continue · Ch.') }} {{ resumeChapter(comic, history[comic.id])
             }}<AppIcon
@@ -250,7 +263,7 @@ useSeoMeta({ title: 'Library · MANDO' })
     <ApiPagination
       v-if="tab === 'saved'"
       :page="savedPage"
-      :total="savedTotal"
+      :total="savedTotal ?? 0"
       :pending="status === 'pending' || busy"
       @change="savedPage = $event"
     />

@@ -1,8 +1,27 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseLibrary, resumeChapter, recentComics, readingComicSnapshot, readingHistoryComic, historyResumeChapter, completeHistoryComic } from '../app/utils/library.ts'
+import { LIBRARY_KEY, historyStorageKey, readModeHistory, parseLibrary, resumeChapter, recentComics, readingComicSnapshot, readingHistoryComic, historyResumeChapter, completeHistoryComic } from '../app/utils/library.ts'
 import { contentError } from '../app/utils/contentError.ts'
 import { comics } from '../app/data/comics.ts'
+
+test('history merges old channels within each mode and does not restore deleted entries', () => {
+  const rows = new Map<string, string>()
+  const storage = {
+    get length() { return rows.size },
+    key: (index: number) => [...rows.keys()][index] ?? null,
+    getItem: (key: string) => rows.get(key) ?? null,
+    setItem: (key: string, value: string) => rows.set(key, value),
+  }
+  rows.set(LIBRARY_KEY, JSON.stringify({ favorites: ['book'], history: { legacy: progress(1) } }))
+  rows.set('mando-history-v2:["first",false]', JSON.stringify({ history: { book: progress(7), first: progress(1) } }))
+  rows.set('mando-history-v2:["second",false]', JSON.stringify({ history: { book: progress(2, '2026-10-11T10:00:00.000Z') } }))
+  rows.set('mando-history-v2:["first",true]', JSON.stringify({ history: { book: progress(4) } }))
+  assert.deepEqual(readModeHistory(storage, false), { legacy: progress(1), first: progress(1), book: progress(2, '2026-10-11T10:00:00.000Z') })
+  assert.deepEqual(readModeHistory(storage, true), { book: progress(4) })
+  rows.set(historyStorageKey(false), '{"history":{}}')
+  assert.deepEqual(readModeHistory(storage, false), {})
+  assert.equal(readModeHistory(storage, true).book?.chapter, 4)
+})
 
 const comic = comics[0]!
 const progress = (chapter: number, updatedAt = '2026-10-10T10:00:00.000Z') => ({

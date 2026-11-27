@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { loginFields } from '~~/shared/entryAttribution'
 import { languageOptions, type Locale } from '~/locales/messages'
 import { apiMessage, apiId } from '~/utils/api'
-import { loginChapterTarget, loginReturnTo, unlockChapterPosition } from '~/utils/sheets'
+import { loginChapterTarget, loginReturnTo, readerUnlockComic, unlockChapterPosition } from '~/utils/sheets'
 import { paymentChapter, type PaymentChapter } from '~/utils/paymentContinuation'
 import { emailAuthStage, validAuthEmail, validateAuthPassword, type EmailAuthStage, type UserExistVO } from '~/utils/emailAuth'
 
-const { sheet: requestedSheet, stack, openSheet, closeSheet, backSheet } = useSheet()
+const { sheet: requestedSheet, stack, openSheet, closeSheet, backSheet, leaveReaderPurchase } = useSheet()
 // Preserve the outgoing panel while AppSheet plays its closing animation.
 const sheet = ref(requestedSheet.value)
 watch(requestedSheet, (value) => {
@@ -61,7 +62,14 @@ watch([requestedSheet, () => route.params.slug, () => route.query.unlockChapter]
   else unlockBusy.value = false
 }, { immediate: true })
 function dismissSheet() {
-  if (!unlockBusy.value && !rechargeBusy.value) closeSheet()
+  if (!requestedSheet.value || unlockBusy.value || rechargeBusy.value) return
+  const unlockComic = stack.value.includes('unlock') && readerUnlockComic(route.path, unlockChapterPosition(route.query.unlockChapter))
+  const rechargeComic = readerUnlockComic(route.path, unlockChapterPosition(route.query.rechargePosition))
+  if (unlockComic) return leaveReaderPurchase(unlockComic)
+  if (rechargeComic && route.query.rechargeComic === rechargeComic && stack.value.some(panel => ['coins', 'premium', 'checkout'].includes(panel))) {
+    return leaveReaderPurchase(rechargeComic)
+  }
+  closeSheet()
 }
 const titles = {
   'login': 'Hi!',
@@ -91,6 +99,10 @@ const title = computed(() => isAuthSheet.value
 const email = ref('')
 const rating = ref(0)
 const password = ref('')
+const passwordVisible = ref(false)
+watch(authStage, () => {
+  passwordVisible.value = false
+}, { flush: 'sync' })
 const message = ref('')
 const nickname = ref('')
 const bio = ref('')
@@ -138,6 +150,11 @@ watch(
 )
 const api = useApi()
 const { login, loggedIn } = useAccount()
+const { currentAttribution } = useNuxtApp().$entry
+const formAttribution = shallowRef(loginFields(currentAttribution()))
+watch(requestedSheet, (panel) => {
+  if (panel === 'email' || panel === 'register') formAttribution.value = loginFields(currentAttribution())
+})
 const busy = ref(false)
 const authBusy = ref(false)
 const verifyCode = ref('')
@@ -158,6 +175,7 @@ function resetAuthStage() {
   authRun++
   authBusy.value = false
   password.value = ''
+  passwordVisible.value = false
   verifyCode.value = ''
   message.value = ''
   authStage.value = requestedSheet.value === 'reset' ? 'reset' : 'email'
@@ -229,7 +247,7 @@ async function authSubmit() {
       authStage.value = 'login'
       verifyCode.value = ''
     }
-    await login(address, password.value)
+    await login(address, password.value, formAttribution.value)
     if (run === authRun) await completeLogin()
   }
   catch (error) {
@@ -401,16 +419,33 @@ async function copyLink() {
         :placeholder="t('Enter Email')"
       >
       <template v-if="authStage !== 'email'">
-        <label for="auth-password">{{ t('Password') }}</label><input
-          id="auth-password"
-          v-model="password"
-          type="password"
-          required
-          :minlength="authStage === 'reset' ? 8 : 1"
-          :disabled="authBusy"
-          :autocomplete="authStage === 'register' || authStage === 'reset' ? 'new-password' : 'current-password'"
-          :placeholder="t(authStage === 'reset' ? 'At least 8 characters' : 'Password')"
-        >
+        <label for="auth-password">{{ t('Password') }}</label>
+        <div class="auth-password-field">
+          <input
+            id="auth-password"
+            v-model="password"
+            :type="passwordVisible ? 'text' : 'password'"
+            required
+            autocapitalize="off"
+            spellcheck="false"
+            :minlength="authStage === 'reset' ? 8 : 1"
+            :disabled="authBusy"
+            :autocomplete="authStage === 'register' || authStage === 'reset' ? 'new-password' : 'current-password'"
+            :placeholder="t(authStage === 'reset' ? 'At least 8 characters' : 'Password')"
+          >
+          <button
+            type="button"
+            :disabled="authBusy"
+            :aria-label="t(passwordVisible ? 'Hide password' : 'Show password')"
+            aria-controls="auth-password"
+            @click="passwordVisible = !passwordVisible"
+          >
+            <AppIcon
+              :name="passwordVisible ? 'EyeOff' : 'Eye'"
+              :size="19"
+            />
+          </button>
+        </div>
       </template>
       <template v-if="authStage === 'reset'">
         <label for="auth-code">{{ t('Verification code') }}</label>

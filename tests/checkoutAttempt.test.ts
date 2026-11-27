@@ -15,17 +15,18 @@ function memoryStorage() {
   }
 }
 
-test('old and uncertain orders never block a newly requested checkout', () => {
+test('an existing order is preserved until a new order is recorded', () => {
   for (const old of ['{"orderId":"old-order","userId":"91"}', '{}', '{']) {
     const storage = memoryStorage()
     storage.setItem(pendingOrderKey('91'), old)
     storage.setItem('mando-checkout-attempt-v1:91', '{"state":"uncertain"}')
     const requests = checkoutRequests({}, storage)
     const attempt = requests.begin(snapshot)
-    assert.equal(storage.getItem(pendingOrderKey('91')), null)
-    requests.complete(attempt, 'new-order')
+    assert.equal(storage.getItem(pendingOrderKey('91')), old)
+    requests.complete(attempt, 'new-order', 'https://checkout.example.test/session')
     requests.end(attempt)
     assert.equal(pendingOrderFromStorage(storage, '91')?.orderId, 'new-order')
+    assert.equal(pendingOrderFromStorage(storage, '91')?.checkoutUrl, 'https://checkout.example.test/session')
     const next = requests.begin({ ...snapshot, id: 'next-click' })
     assert.equal(next.id, 'next-click')
   }
@@ -93,4 +94,23 @@ test('unavailable return-state storage fails before creating a request and malfo
   storage.setItem(pendingOrderKey('91'), '{')
   assert.equal(pendingOrderFromStorage(storage, '91'), null)
   assert.equal(checkoutRequests(active, storage).begin(snapshot).id, snapshot.id)
+})
+
+test('subscription mutations and checkout share an account lock across remounts', () => {
+  const storage = memoryStorage()
+  const active: ActiveCheckouts = {}
+  const actions: Record<string, string | undefined> = {}
+  const request = () => checkoutRequests(active, storage, actions)
+  const refund = request().beginAction({ owner: '91', id: 'refund-1' })
+  assert.throws(() => request().begin(snapshot), /already in progress/)
+  assert.throws(() => request().beginAction({ owner: '91', id: 'cancel-1' }), /already in progress/)
+  const otherAccount = request().beginAction({ owner: '92', id: 'cancel-other' })
+  request().endAction(refund)
+  const checkout = request().begin(snapshot)
+  assert.throws(() => request().beginAction({ owner: '91', id: 'refund-2' }), /already in progress/)
+  request().end(checkout)
+  const next = request().beginAction({ owner: '91', id: 'refund-2' })
+  request().endAction(refund)
+  assert.equal(actions['91'], next.id, 'late cleanup must not release a newer mutation')
+  assert.equal(actions['92'], otherAccount.id, 'cleanup must not release another account')
 })

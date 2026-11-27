@@ -2,6 +2,36 @@ import type { Comic, ReadingProgress } from '../types/comic.ts'
 import { parseReadingPosition } from './readingPosition.ts'
 
 export const LIBRARY_KEY = 'mando-library-v1'
+export function historyStorageKey(nsfw: boolean) {
+  return nsfw ? 'mando-history-v3:B' : 'mando-history-v3:A'
+}
+
+export function readModeHistory(storage: Pick<Storage, 'getItem' | 'setItem' | 'key' | 'length'>, nsfw: boolean) {
+  const key = historyStorageKey(nsfw)
+  const current = storage.getItem(key)
+  if (current !== null) return parseLibrary(current).history
+
+  const history = parseLibrary(nsfw ? null : storage.getItem(LIBRARY_KEY)).history
+  const prefix = 'mando-history-v2:'
+  for (let i = 0; i < storage.length; i++) {
+    const oldKey = storage.key(i)
+    if (!oldKey?.startsWith(prefix)) continue
+    let scope: unknown
+    try {
+      scope = JSON.parse(oldKey.slice(prefix.length))
+    }
+    catch {
+      continue
+    }
+    if (!Array.isArray(scope) || scope.length !== 2 || scope[1] !== nsfw) continue
+    for (const [id, entry] of Object.entries(parseLibrary(storage.getItem(oldKey)).history)) {
+      if (!Object.hasOwn(history, id) || entry.updatedAt > history[id]!.updatedAt) history[id] = entry
+    }
+  }
+  // An empty saved history also marks migration complete so deleted entries stay deleted.
+  storage.setItem(key, JSON.stringify({ history }))
+  return history
+}
 export interface LibraryData {
   favorites: string[]
   history: Record<string, ReadingProgress>

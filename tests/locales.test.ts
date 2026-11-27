@@ -25,3 +25,12 @@ test('invalid or tampered language preferences are rejected', () => {
     assert.equal(isLocale(value), false)
   for (const { value } of languageOptions) assert.equal(isLocale(value), true)
 })
+
+test('payment labels preserve Unicode characters when stored and read', () => {
+  for (const { value } of languageOptions) {
+    const messages = read(value)
+    for (const key of ['Claim first subscription offer', 'This refund requires review.', 'The refund status will update after processing.', 'Approval required', 'Selected plan', 'Confirm plan change', 'Refund requests', 'No refund requests', 'Confirm chapter purchase']) {
+      assert.doesNotMatch(messages[key]!, /\?|\uFFFD/, `${value}: ${key}`)
+    }
+  }
+})

@@ -1,5 +1,5 @@
 import type { Comic, ReadingProgress, ReadingPosition } from '~/types/comic'
-import { LIBRARY_KEY, parseLibrary, readingComicSnapshot, completeHistoryComic } from '~/utils/library'
+import { LIBRARY_KEY, historyStorageKey, readModeHistory, parseLibrary, readingComicSnapshot, completeHistoryComic } from '~/utils/library'
 import { apiId } from '~/utils/api'
 import { createFavoriteState, hydrateFavorite, mutateFavorite, removeFavorites } from '~/utils/favorites'
 
@@ -20,15 +20,24 @@ export function useLibrary() {
   function hydrateCollected(id: string, collected: boolean) {
     if (!mock) hydrateFavorite(favoriteState.value, id, collected)
   }
-  const history = useState<Record<string, ReadingProgress>>('library-history', () => ({}))
+  const { $entry, $nsfwEnabled } = useNuxtApp()
+  const historyKey = computed(() => historyStorageKey($nsfwEnabled.value === true))
+  function historyRoute(path: string) {
+    const channelId = $entry.effectiveChannel.value
+    return channelId ? `${path}?channelId=${encodeURIComponent(channelId)}` : path
+  }
+  function resumeRoute(id: string, chapter: number | null) {
+    return historyRoute(`/read/${encodeURIComponent(id)}/${chapter}`)
+  }
+  const histories = useState<Record<string, Record<string, ReadingProgress>>>('library-histories', () => ({}))
+  const history = computed(() => histories.value[historyKey.value] || {})
   const loaded = useState('library-loaded', () => false)
   const storageAvailable = useState('library-storage', () => true)
-  function sync() {
+  function sync(key: string = historyKey.value) {
     if (!import.meta.client) return
     try {
-      const saved = parseLibrary(localStorage.getItem(LIBRARY_KEY))
-      if (mock) favorites.value = saved.favorites
-      history.value = saved.history
+      if (mock) favorites.value = parseLibrary(localStorage.getItem(LIBRARY_KEY)).favorites
+      histories.value[key] = readModeHistory(localStorage, key === historyStorageKey(true))
       storageAvailable.value = true
     }
     catch {
@@ -36,13 +45,13 @@ export function useLibrary() {
     }
     loaded.value = true
   }
-  function persist() {
+  function persist(key: string, favoritesOnly = false) {
     if (!import.meta.client) return
     try {
-      localStorage.setItem(
-        LIBRARY_KEY,
-        JSON.stringify({ favorites: favorites.value, history: history.value }),
-      )
+      const data = key === LIBRARY_KEY ? parseLibrary(localStorage.getItem(key)) : { history: {} }
+      if (favoritesOnly && 'favorites' in data) data.favorites = favorites.value
+      else data.history = histories.value[key] || {}
+      localStorage.setItem(key, JSON.stringify(data))
       storageAvailable.value = true
       return true
     }
@@ -86,36 +95,37 @@ export function useLibrary() {
     favorites.value = favorites.value.includes(id)
       ? favorites.value.filter(item => item !== id)
       : [...favorites.value, id]
-    persist()
+    persist(LIBRARY_KEY, true)
   }
-  function markRead(id: string, chapter: number, position?: ReadingPosition, comic?: Comic) {
+  function markRead(id: string, chapter: number, position?: ReadingPosition, comic?: Comic, key = historyKey.value) {
     if (!Number.isSafeInteger(chapter) || chapter < 1) return
-    if (storageAvailable.value) sync()
-    const previous = history.value[id]
+    if (storageAvailable.value) sync(key)
+    const entries = histories.value[key] || {}
+    const previous = entries[id]
     const savedPosition = position ?? (previous?.chapter === chapter ? previous.position : undefined)
     const savedComic = comic ? readingComicSnapshot(comic) : previous?.comic
-    history.value = { ...history.value, [id]: {
+    histories.value[key] = { ...entries, [id]: {
       chapter, updatedAt: new Date().toISOString(),
       ...(savedPosition ? { position: savedPosition } : {}),
       ...(savedComic ? { comic: savedComic } : {}),
     } }
-    persist()
+    persist(key)
   }
   function cacheHistoryComic(id: string, updatedAt: string, comic: Comic) {
     if (storageAvailable.value) sync()
     const next = completeHistoryComic(history.value, id, updatedAt, comic)
     if (next === history.value) return
-    history.value = next
-    persist()
+    histories.value[historyKey.value] = next
+    persist(historyKey.value)
   }
   function removeHistory(ids: string[]) {
     error.value = ''
     if (storageAvailable.value) sync()
     const previous = history.value
     const selected = new Set(ids)
-    history.value = Object.fromEntries(Object.entries(previous).filter(([id]) => !selected.has(id)))
-    if (persist()) return true
-    history.value = previous
+    histories.value[historyKey.value] = Object.fromEntries(Object.entries(previous).filter(([id]) => !selected.has(id)))
+    if (persist(historyKey.value)) return true
+    histories.value[historyKey.value] = previous
     error.value = 'Could not delete reading history. Please try again.'
     return false
   }
@@ -132,7 +142,7 @@ export function useLibrary() {
     try {
       await removeFavorites(state, ids, async (selected) => {
         if (mock) {
-          if (!persist()) throw new Error('Could not update your library.')
+          if (!persist(LIBRARY_KEY, true)) throw new Error('Could not update your library.')
         }
         else await api('/api/comics/collect/del', { method: 'POST', body: { comicsId: selected.map(apiId) } })
       }, isCurrent)
@@ -143,5 +153,5 @@ export function useLibrary() {
       return false
     }
   }
-  return { favorites, history, loaded, storageAvailable, toggle, markRead, cacheHistoryComic, removeHistory, removeCollected, sync, saving, error, hydrateCollected, collectionVersion }
+  return { favorites, history, historyKey, historyRoute, resumeRoute, loaded, storageAvailable, toggle, markRead, cacheHistoryComic, removeHistory, removeCollected, sync, saving, error, hydrateCollected, collectionVersion }
 }

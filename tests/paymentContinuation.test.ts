@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiError } from '../app/utils/api.ts'
-import { continuePaidChapter, paymentChapter, restorePendingOrder, type PendingOrder } from '../app/utils/paymentContinuation.ts'
+import { chapterConfirmationRequired, continuePaidChapter, paymentChapter, paymentOrderStatus, paymentReturnPath, restorePendingOrder, singleChapterQuote, type PendingOrder } from '../app/utils/paymentContinuation.ts'
 
 const chapter = { comicId: '10', chapterId: '102', position: 2 }
 const base: PendingOrder = { orderId: 'order-1', userId: '91', kind: 'coin', chapter, returnTo: '/comic/10' }
@@ -36,6 +36,7 @@ test('confirmed coin recharge purchases the original chapter once and then loads
   const calls: string[] = []
   let unlocked = false
   assert.equal(await continuePaidChapter(base, {
+    confirmed: true,
     read: async () => {
       calls.push('read')
       return unlocked ? 'pages' : denied()
@@ -61,6 +62,7 @@ test('an existing member returning from a coin payment never receives an automat
 test('lost purchase responses and refreshes check access without charging twice', async () => {
   let stored = { ...base }
   await assert.rejects(continuePaidChapter(stored, {
+    confirmed: true,
     read: async () => denied(),
     buy: async () => { throw new ApiError('Response lost', -503) },
     savePurchase: (state) => { stored = { ...stored, chapterPurchase: state } },
@@ -85,7 +87,33 @@ test('failed access checks never trigger a purchase, and rejected purchases rema
   const states: Array<string | undefined> = []
   await assert.rejects(continuePaidChapter(base, {
     read: async () => denied(), buy: async () => { throw new ApiError('Insufficient', -102) },
+    confirmed: true,
     savePurchase: state => states.push(state),
   }), /Insufficient/)
   assert.deepEqual(states, ['buying', undefined])
+})
+
+test('a paid recharge only quotes a locked chapter until the user confirms its purchase', async () => {
+  await assert.rejects(continuePaidChapter(base, {
+    read: async () => denied(),
+    buy: async () => assert.fail('recharge must not spend chapter coins automatically'),
+    savePurchase: () => assert.fail('no debit is allowed before confirmation'),
+  }), (error: unknown) => error instanceof ApiError && error.code === chapterConfirmationRequired)
+  assert.equal(singleChapterQuote({ consume_icon_amount: 20, chapter_count: 1 }), 20)
+  assert.equal(singleChapterQuote({ consume_icon_amount: 0, chapter_count: 0 }), 0)
+  for (const value of [null, {}, { consume_icon_amount: '20', chapter_count: 1 }, { consume_icon_amount: -1, chapter_count: 1 }, { consume_icon_amount: 20, chapter_count: 2 }, { consume_icon_amount: 20, chapter_count: 0 }]) {
+    assert.throws(() => singleChapterQuote(value), /Invalid service response/)
+  }
+})
+
+test('only documented system order states are accepted as payment results', () => {
+  for (const status of [-1, 0, 1] as const) assert.equal(paymentOrderStatus({ status }), status)
+  for (const value of [null, {}, { status: '1' }, { status: true }, { status: 2 }]) assert.throws(() => paymentOrderStatus(value), /Invalid service response/)
+})
+
+test('subscription checkout returns to account management without accepting arbitrary URLs', () => {
+  assert.equal(paymentReturnPath('/account/subscription'), '/account/subscription')
+  assert.equal(paymentReturnPath('/recharge?type=member'), '/recharge?type=member')
+  assert.equal(restorePendingOrder({ ...base, returnTo: '/account/subscription' }, '91')?.returnTo, '/account/subscription')
+  for (const value of ['https://example.com', '//example.com', '/account/subscription?next=external', '/read/10/0', '/read/10/../1']) assert.equal(paymentReturnPath(value), '/bookshelf')
 })

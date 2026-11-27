@@ -146,6 +146,9 @@ select:focus-visible {
 .skip-link:focus {
   top: 10px;
 }
+#main:focus {
+  outline: none;
+}
 .app-shell {
   width: min(100%, var(--app-width));
   min-height: 100dvh;

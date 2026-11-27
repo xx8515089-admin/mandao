@@ -2,16 +2,17 @@
 import { useComicRepository } from '~/services/comics'
 
 definePageMeta({ alias: '/community' })
-const { t, locale } = useLocale()
+const { t } = useLocale()
+const catalogContext = useCatalogContext()
 const repo = useComicRepository()
 const {
   data: all,
   status,
   error,
   refresh,
-} = await useAsyncData('featured-comics', () => repo.home(), { watch: [locale], lazy: true })
+} = await useAsyncData('featured-comics', () => repo.home(), { watch: [catalogContext], lazy: true })
 const picks = computed(() => all.value?.groups.flatMap(group => group.modules.flatMap(m => m.comics)) || [])
-const { data: trending, error: rankError, refresh: refreshRank } = await useAsyncData('featured-rank', () => repo.rank(), { watch: [locale], lazy: true })
+const { data: trending, error: rankError, refresh: refreshRank } = await useAsyncData('featured-rank', () => repo.rank(), { watch: [catalogContext], lazy: true })
 useSeoMeta({ title: 'Featured · MANDO' })
 </script>
 

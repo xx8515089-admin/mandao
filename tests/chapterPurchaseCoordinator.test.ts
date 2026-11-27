@@ -149,6 +149,75 @@ test('two app instances sharing a browser lock cannot race their receipts and do
   assert.deepEqual(f.calls, ['buy', 'read'])
 })
 
+test('atomic receipts prevent two tabs buying without Web Locks and refresh account only after confirmation', async () => {
+  const f = fixture()
+  const key = 'mando-chapter-purchase-v1:91:102'
+  let start!: () => void
+  let finish!: () => void
+  const started = new Promise<void>((resolve) => {
+    start = resolve
+  })
+  const waiting = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  const actions = {
+    ...f.actions,
+    storage: {
+      reserve: async (key: string, pending: string) => {
+        const previous = f.actions.storage.getItem(key)
+        if (previous === null) f.actions.storage.setItem(key, pending)
+        return previous
+      },
+      setItem: async (key: string, value: string) => f.actions.storage.setItem(key, value),
+      removeItem: async (key: string) => f.actions.storage.removeItem(key),
+    },
+    buy: async () => {
+      assert.equal(JSON.parse(f.stored.get(key)!).state, 'buying')
+      f.calls.push('buy')
+      start()
+      await waiting
+    },
+    read: async () => {
+      f.calls.push('read')
+      if (JSON.parse(f.stored.get(key)!).state === 'buying') throw new ApiError('Locked', -101)
+      return 'chapter images'
+    },
+    onConfirmed: () => {
+      assert.equal(JSON.parse(f.stored.get(key)!).state, 'purchased')
+      f.calls.push('refresh account')
+    },
+  }
+  const first = f.coordinator.purchase(target, actions)
+  await started
+  const anotherTab = createChapterPurchaseCoordinator<string>()
+  await assert.rejects(anotherTab.purchase(target, actions), /being confirmed/)
+  finish()
+  await first
+  assert.deepEqual(f.calls, ['buy', 'read', 'refresh account'])
+  assert.equal((await anotherTab.purchase(target, actions)).chapter, 'chapter images')
+  assert.deepEqual(f.calls, ['buy', 'read', 'refresh account', 'read', 'refresh account'])
+})
+
+test('an account change during atomic receipt reservation releases it before any charge', async () => {
+  const f = fixture()
+  let current = true
+  await assert.rejects(f.coordinator.purchase(target, {
+    ...f.actions,
+    current: () => current,
+    storage: {
+      reserve: async (key, pending) => {
+        f.actions.storage.setItem(key, pending)
+        current = false
+        return null
+      },
+      setItem: async (key, value) => f.actions.storage.setItem(key, value),
+      removeItem: async key => f.actions.storage.removeItem(key),
+    },
+  }), /account changed/)
+  assert.equal(f.stored.size, 0)
+  assert.deepEqual(f.calls, [])
+})
+
 test('leaving during a successful debit preserves its receipt without granting the abandoned page access', async () => {
   const f = fixture()
   f.actions.buy = async () => {

@@ -25,7 +25,18 @@ export type SubscriptionCancelVO = { status?: string | null, cancelRequestId?: s
 export type SubscriptionListVO = { logo?: string | null, name?: string | null, active?: Array<SubscriptionListItemVO> | null, inactive?: Array<SubscriptionListItemVO> | null }
 export type SubscriptionListItemVO = { orderId?: string | null, memberId?: number | null, name?: string | null, description?: string | null, payName?: string | null, price?: number | null, currency?: string | null, periodMonths?: number | null, status?: number | null, autoRenew?: number | null, canCancel?: number | null, canRefund?: number | null, refundMethod?: number | null, cancellationMethod?: number | null, purchaseDate?: string | null, renewalDate?: string | null, expirationDate?: string | null }
 export type SubscriptionPlanChangeListVO = { currentMemberId?: number | null, selectedMemberId?: number | null, changeScheduled?: number | null, changeStatus?: number | null, effectiveDate?: string | null, canChange?: number | null, plans?: Array<SubscriptionPlanChangeItemVO> | null }
-export type SubscriptionPlanChangeItemVO = { memberId?: number | null, title?: string | null, priceText?: string | null, billingPriceText?: string | null, priceDescription?: string | null, amount?: number | null, currency?: string | null, periodMonths?: number | null, periodUnit?: string | null, current?: number | null, selected?: number | null, canSelect?: number | null, recommended?: number | null, sort?: number | null }
+export type SubscriptionPlanChangeItemVO = { memberId?: number | null, title?: string | null, priceText?: string | null, billingPriceText?: string | null, priceDescription?: string | null, amount?: number | null, currency?: string | null, periodWeeks?: number | null, periodMonths?: number | null, periodUnit?: string | null, current?: number | null, selected?: number | null, canSelect?: number | null, recommended?: number | null, sort?: number | null }
+export type SubscriptionPriceVO = Omit<ConfigGoodsMember, 'currentCost' | 'originalCost'> & {
+  week?: number | null
+  currentCost?: number | string | null
+  originalCost?: number | string | null
+  firstPeriodCost?: number | string | null
+  renewalCost?: number | string | null
+  payName?: string | null
+  currency?: string | null
+  priceFinal?: boolean | null
+  taxPending?: boolean | null
+}
 export type SubscriptionRefundRequestVO = { id?: number | null, requestNo?: string | null, orderId?: string | null, payName?: string | null, refundAmount?: number | null, reason?: string | null, refundMethod?: number | null, status?: number | null, reviewRemark?: string | null, errorMessage?: string | null, reviewedAt?: string | null, refundedAt?: string | null, createdAt?: string | null }
 export type CommentUserVo = { id?: number | null, nickname?: string | null, profile?: string | null }
 export type ConfigGoodsCoin = { device?: string | null, channelId?: string | null, disposable?: number | null, googleGoodsId?: string | null, id?: number | null, coin?: number | null, awardCoin?: number | null, originalCost?: number | null, currentCost?: number | null, appleGoodsId?: string | null, describe?: string | null, priceDescribe?: string | null, isHot?: number | null, sort?: number | null, status?: number | null, createdAt?: string | null, updatedAt?: string | null }

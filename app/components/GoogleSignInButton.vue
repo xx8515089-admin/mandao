@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { loginFields } from '~~/shared/entryAttribution'
 import { loadGoogleIdentity, type GoogleTokenClient } from '~/utils/googleIdentity'
 import { apiMessage } from '~/utils/api'
 
@@ -7,6 +8,7 @@ const emit = defineEmits<{ success: [] }>()
 const { t } = useLocale()
 const config = useRuntimeConfig()
 const { loginGoogle } = useAccount()
+const formAttribution = loginFields(useNuxtApp().$entry.currentAttribution())
 const pending = ref(true)
 const submitting = ref(false)
 const error = ref('')
@@ -35,7 +37,7 @@ async function prepare() {
         try {
           if (response.error === 'access_denied') return
           if (response.error || !response.access_token) throw new Error('Google sign-in failed. Please try again.')
-          await loginGoogle(response.access_token, nonce)
+          await loginGoogle(response.access_token, nonce, formAttribution)
           if (run === generation && props.active) emit('success')
         }
         catch (cause) {

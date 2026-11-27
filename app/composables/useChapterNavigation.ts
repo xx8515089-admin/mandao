@@ -1,6 +1,6 @@
 import type { Comic, ChapterSummary } from '~/types/comic'
 import { chapterIsLocked } from '~/utils/chapterAccess'
-import { createChapterNavigation } from '~/utils/chapterNavigation'
+import { chapterNavigationInterrupted, createChapterNavigation } from '~/utils/chapterNavigation'
 import { apiCode, apiMessage } from '~/utils/api'
 
 export function useChapterNavigation(comic: () => Comic | null | undefined, ensureComic?: () => Promise<Comic>, afterLogin = false) {
@@ -10,7 +10,7 @@ export function useChapterNavigation(comic: () => Comic | null | undefined, ensu
   const { confirmationRequired } = useSessionBinding()
   const route = useRoute()
   const { context } = useComicPreview()
-  const { purchase } = useChapterPurchase()
+  const { purchase, hasConfirmedPurchase } = useChapterPurchase()
   const { prepareChapter } = usePayment()
   const openingChapter = ref(false)
   const chapterNavigationError = ref('')
@@ -25,6 +25,7 @@ export function useChapterNavigation(comic: () => Comic | null | undefined, ensu
     refreshAccess: afterLogin,
     ensureComic,
     access: () => ({ loggedIn: loggedIn.value, member: isMember.value, automatic: automaticUnlock.value }),
+    confirmedPurchase: hasConfirmedPurchase,
     current: () => {
       const origin = route.fullPath
       const account = revision.value
@@ -40,7 +41,6 @@ export function useChapterNavigation(comic: () => Comic | null | undefined, ensu
     buy: async (target) => {
       const result = await purchase(target)
       if (result.chapter) prepareChapter(target, result.chapter)
-      if (result.individuallyPurchased) void balance().catch(() => {})
       return result
     },
     gate: async (panel, target) => openSheet(panel, { chapter: target.position, replaceAuth: afterLogin }),
@@ -54,10 +54,15 @@ export function useChapterNavigation(comic: () => Comic | null | undefined, ensu
     failed: async (error, target) => {
       if (apiCode(error) === -102 && target) {
         void balance().catch(() => {})
-        await openSheet('premium', { showRechargeTabs: false, resumeChapter: target, replaceAuth: afterLogin })
+        const result = await openSheet('premium', { showRechargeTabs: false, resumeChapter: target, replaceAuth: afterLogin })
+        return !chapterNavigationInterrupted(result)
       }
-      else if (apiCode(error) === -401) await openSheet('login', { chapter: target?.position, replaceAuth: afterLogin })
-      else chapterNavigationError.value = apiMessage(error)
+      if (apiCode(error) === -401) {
+        const result = await openSheet('login', { chapter: target?.position, replaceAuth: afterLogin })
+        return !chapterNavigationInterrupted(result)
+      }
+      chapterNavigationError.value = apiMessage(error)
+      return false
     },
   })
   function openChapter(position: number) {
@@ -69,6 +74,6 @@ export function useChapterNavigation(comic: () => Comic | null | undefined, ensu
     event.preventDefault()
     void openChapter(position)
   }
-  const isLocked = (chapter: ChapterSummary) => chapterIsLocked(chapter, isMember.value)
+  const isLocked = (chapter: ChapterSummary) => !hasConfirmedPurchase(chapter.id) && chapterIsLocked(chapter, isMember.value)
   return { onChapterClick, openChapter, isLocked, openingChapter, chapterNavigationError }
 }

@@ -3,7 +3,20 @@ import { LIBRARY_KEY } from '~/utils/library'
 
 const { t, localeTag } = useLocale()
 const { init: initAccount } = useAccount()
-await initAccount()
+const { initialized } = useSessionBinding()
+const accountReady = ref(initialized.value)
+if (import.meta.server) {
+  await initAccount()
+  accountReady.value = true
+}
+else if (!accountReady.value) {
+  onMounted(async () => {
+    try {
+      await initAccount()
+    }
+    finally { accountReady.value = true }
+  })
+}
 const { appearance } = useAccountPreferences()
 const systemDark = ref(true)
 let colorScheme: MediaQueryList | undefined
@@ -25,6 +38,9 @@ useHead({ meta: [{ name: 'theme-color', content: computed(() => theme.value === 
 if (!import.meta.dev) useHead({ link: [{ rel: 'manifest', href: '/manifest.webmanifest' }] })
 
 const route = useRoute()
+// Keep personal pages and chapter permissions behind session initialization.
+// Public discovery can load in parallel with a slow account/profile request.
+const pageReady = computed(() => accountReady.value || ['/', '/language', '/about', '/search', '/genres', '/explore', '/featured', '/community'].includes(route.path))
 const { sheet } = useSheet()
 // Load the overlay tree on first use, then keep it mounted for closing animations.
 const sheetHostLoaded = ref(Boolean(sheet.value))
@@ -32,9 +48,10 @@ watch(sheet, (value) => {
   if (value) sheetHostLoaded.value = true
 })
 
-const { sync } = useLibrary()
+const { sync, historyKey } = useLibrary()
+watch(historyKey, key => sync(key), { flush: 'sync' })
 function syncLibrary(event: StorageEvent) {
-  if (event.key === LIBRARY_KEY || event.key === null) sync()
+  if (event.key === LIBRARY_KEY || event.key === historyKey.value || event.key === null) sync()
 }
 onMounted(() => window.addEventListener('storage', syncLibrary))
 onBeforeUnmount(() => window.removeEventListener('storage', syncLibrary))
@@ -68,7 +85,14 @@ const hasMainNav = computed(() =>
       id="main"
       tabindex="-1"
     >
-      <NuxtPage :keepalive="{ include: ['HomePage', 'AccountPage'] }" />
+      <NuxtPage
+        v-if="pageReady"
+        :keepalive="{ include: ['HomePage', 'AccountPage'] }"
+      />
+      <ApiState
+        v-else
+        pending
+      />
     </main>
     <nav
       v-if="hasMainNav"

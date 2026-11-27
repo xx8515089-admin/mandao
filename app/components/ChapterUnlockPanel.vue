@@ -11,7 +11,7 @@ const { automaticUnlock, toggleUnlock } = useAccountPreferences()
 const { confirmationRequired } = useSessionBinding()
 const { openSheet, closeSheet } = useSheet()
 const route = useRoute()
-const { purchase } = useChapterPurchase()
+const { purchase, hasConfirmedPurchase } = useChapterPurchase()
 const { prepareChapter } = usePayment()
 const { data: comic, ensure, context } = useReaderComic(props.comicId)
 const selected = computed(() => props.position ? comic.value?.chapterList?.[props.position - 1] : undefined)
@@ -24,6 +24,7 @@ const loadFailed = ref(false)
 const buying = ref(false)
 watch(buying, value => emit('busy', value), { flush: 'sync' })
 const purchased = ref(false)
+const canRead = computed(() => purchased.value || (!!selected.value && (selected.value.readable || hasConfirmedPurchase(selected.value.id))))
 const message = ref('')
 const values = computed(() => chapterPurchaseValues(selected.value?.coins, user.value?.balance))
 const amount = (value: number) => new Intl.NumberFormat(localeTag.value).format(value)
@@ -81,8 +82,9 @@ async function confirm() {
     return
   }
   if (isMember.value) return readPurchased(current)
-  if (loading.value || loadFailed.value || !selected.value || values.value.price === null) return
-  if (purchased.value || selected.value.readable || values.value.price === 0) return readPurchased(current)
+  if (loading.value || !selected.value) return
+  if (canRead.value || values.value.price === 0) return readPurchased(current)
+  if (loadFailed.value || values.value.price === null) return
   buying.value = true
   message.value = ''
   let target: PaymentChapter | undefined
@@ -90,15 +92,13 @@ async function confirm() {
     await ensure()
     if (!current() || !selected.value) return
     const entry = selected.value
-    if (isMember.value || entry.readable || entry.coins === 0) return await readPurchased(current)
+    if (isMember.value || canRead.value || entry.coins === 0) return await readPurchased(current)
     target = { comicId: props.comicId, chapterId: entry.id, position: props.position! }
     const result = await purchase(target)
     if (!current()) return
     purchased.value = true
     if (result.individuallyPurchased) entry.readable = true
     if (result.chapter) prepareChapter(target, result.chapter)
-    // Refresh the wallet in the background; opening the reader needs only chapter images.
-    if (result.individuallyPurchased) void refreshBalance().catch(() => {})
     await readPurchased(current)
   }
   catch (cause) {
@@ -204,10 +204,10 @@ async function confirm() {
     </div>
     <button
       class="button primary unlock-confirm"
-      :disabled="buying || (loggedIn && (loading || loadFailed || values.price === null))"
+      :disabled="buying || (loggedIn && (loading || (!canRead && (loadFailed || values.price === null))))"
       @click="confirm"
     >
-      <span>{{ t(!loggedIn ? 'Sign in' : buying ? 'Unlocking…' : purchased ? 'Continue reading' : 'Buy chapter') }}</span><AppIcon
+      <span>{{ t(!loggedIn ? 'Sign in' : buying ? 'Unlocking…' : canRead ? 'Continue reading' : 'Buy chapter') }}</span><AppIcon
         name="ArrowRight"
         :size="18"
       />

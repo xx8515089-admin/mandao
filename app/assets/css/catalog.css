@@ -12,6 +12,68 @@
   justify-content: space-between;
   padding: 22px 0 10px;
 }
+.nsfw-switch {
+  --press-fill: transparent;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  margin-inline: auto 8px;
+  padding: 0;
+  border-radius: 999px;
+}
+.nsfw-track {
+  --thumb-size: 21px;
+  --label-width: 41px;
+  --switch-gap: 4px;
+  --slide: transform 180ms ease-in-out;
+  display: flex;
+  align-items: center;
+  gap: var(--switch-gap);
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: inherit;
+  background: var(--raised);
+  color: var(--ink);
+  transition: background-color var(--motion-fast), border-color var(--motion-fast);
+}
+.nsfw-thumb {
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--thumb-size);
+  height: var(--thumb-size);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--orange);
+  transition: var(--slide), background-color var(--motion-fast), color var(--motion-fast);
+}
+.nsfw-label {
+  width: var(--label-width);
+  transition: var(--slide);
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+.nsfw-thumb::before {
+  content: '';
+  width: 17px;
+  height: 17px;
+  background: currentColor;
+  mask: url('../nsfw-shield.png') center / contain no-repeat;
+}
+.nsfw-switch[aria-checked='true'] .nsfw-track {
+  background: var(--accent-soft);
+  border-color: var(--orange);
+  color: var(--orange);
+}
+.nsfw-switch[aria-checked='true'] .nsfw-thumb {
+  transform: translateX(calc(var(--label-width) + var(--switch-gap)));
+  background: var(--orange);
+  color: #fff;
+}
+.nsfw-switch[aria-checked='true'] .nsfw-label {
+  transform: translateX(calc(0px - var(--thumb-size) - var(--switch-gap)));
+}
 .home-page .home-tabs {
   margin-bottom: 0;
 }
@@ -23,7 +85,8 @@
 }
 .hero-card {
   position: relative;
-  aspect-ratio: 1.25;
+  margin-inline: -6px;
+  aspect-ratio: 1.1;
   border-radius: 20px;
   overflow: hidden;
   isolation: isolate;
@@ -48,6 +111,11 @@
   color: #fff;
 }
 .hero-caption p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   font-size: 11px;
   color: #ddd;
   max-width: calc(100% - 100px);
@@ -65,22 +133,10 @@
   bottom: 19px;
   display: flex;
   align-items: center;
-  gap: 4px;
   padding: 2px 5px;
   border-radius: 18px;
   background: #0005;
   color: #fff;
-}
-.hero-dots {
-  display: flex;
-  align-items: center;
-}
-.hero-playback {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
 }
 .hero-dots button {
   width: 22px;
@@ -323,7 +379,7 @@
   border: 0;
   padding: 4px 0;
   outline: none;
-  font-size: 12px;
+  font-size: 16px;
 }
 .explore-search .button {
   min-height: 34px;
@@ -692,3 +748,31 @@
   flex-shrink: 0;
   color: var(--muted);
 }
+.age-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(315px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: #211c1a;
+  color: #fff;
+}
+.age-dialog::backdrop { background: rgb(0 0 0 / 66%); }
+.age-dialog-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 300px;
+  padding: 8px 10px;
+  text-align: start;
+  background: linear-gradient(180deg, #15100e99, #15100e33 30%, #15100ed9 78%), url('/illustrations/age-confirmation.webp') center 28% / cover;
+}
+.age-dialog-title, .age-dialog-card h2 { font-size: 20px; line-height: 24px; font-weight: 700; }
+.age-dialog-title { padding-bottom: 16px; }
+.age-dialog-card h2 { margin: auto 0 10px; }
+.age-dialog-card #age-explanation { font-size: 12px; line-height: 18px; font-weight: 500; }
+.age-dialog-actions { display: flex; gap: 10px; margin-top: 16px; }
+.age-dialog-actions button { min-width: 58px; min-height: 40px; padding: 6px 12px; border-radius: 9px; background: #201e20; font-size: 16px; font-weight: 700; }
+.age-dialog-actions button:last-child { flex: 1; background: var(--orange); color: var(--accent-ink); }

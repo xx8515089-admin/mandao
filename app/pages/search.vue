@@ -2,11 +2,13 @@
 import { useComicRepository } from '~/services/comics'
 import { queryText } from '~/utils/catalog'
 
-const { t, locale } = useLocale()
+const { t } = useLocale()
+const catalogContext = useCatalogContext()
 const { revision } = useAccount()
 const route = useRoute()
+const router = useRouter()
 const repo = useComicRepository()
-const { data: genreData, status: genreStatus, error: genreError, refresh: refreshGenres } = useAsyncData('search-genres', () => repo.genres(), { watch: [locale, revision], lazy: true })
+const { data: genreData, status: genreStatus, error: genreError, refresh: refreshGenres } = useAsyncData('search-genres', () => repo.genres(), { watch: [catalogContext, revision], lazy: true })
 // URL parameters are entry values; filtering stays within this page.
 const criteria = ref({
   term: queryText(route.query.q).slice(0, 100),
@@ -27,6 +29,15 @@ const search = ref(term.value)
 const recent = ref<string[]>([])
 const searchKey = 'mando-search-history-v1'
 const storageFailed = ref(false)
+function goBack(event: MouseEvent) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  const previous = router.options.history.state.back
+  if (typeof previous === 'string' && previous.startsWith('/') && !previous.startsWith('//')) {
+    router.back()
+  }
+  else void router.replace('/')
+}
 function persist() {
   try {
     localStorage.setItem(searchKey, JSON.stringify(recent.value))
@@ -85,11 +96,11 @@ const {
   'search-results',
   () =>
     hasFilters.value ? repo.page({ search: term.value, genre: selectedGenre.value }, page.value) : Promise.resolve({ list: [], total: 0 }),
-  { watch: [criteria, locale, revision], lazy: true },
+  { watch: [criteria, catalogContext, revision], lazy: true },
 )
 const results = computed(() => resultPage.value?.list || [])
 const { data: popular, error: popularError, status: popularStatus, refresh: refreshPopular } = useAsyncData('search-popular', () =>
-  repo.rank(), { watch: [locale, revision], lazy: true },
+  repo.rank(), { watch: [catalogContext, revision], lazy: true },
 )
 useSeoMeta({
   title: () => (term.value ? `Search：${term.value} · MANDO` : 'Search comics · MANDO'),
@@ -98,6 +109,14 @@ useSeoMeta({
 
 <template>
   <div class="page-container inner-page search-page">
+    <a
+      :href="router.resolve('/').href"
+      class="account-back"
+      @click="goBack"
+    ><AppIcon
+      name="ArrowLeft"
+      :size="16"
+    />{{ t('Back') }}</a>
     <div class="account-heading">
       <h1>{{ t('Search comics') }}</h1>
       <button

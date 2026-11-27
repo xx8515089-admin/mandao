@@ -2,13 +2,16 @@ import { useComicRepository } from '~/services/comics'
 import { readingHistoryComic } from '~/utils/library'
 
 export function useRecentLibrary() {
-  const { history, loaded, cacheHistoryComic } = useLibrary()
+  const { history, historyKey, loaded, cacheHistoryComic } = useLibrary()
   const { locale } = useLocale()
   const { revision } = useAccount()
   const repo = useComicRepository()
   const page = ref(1)
   const metadata = useState<Record<string, 'pending' | 'failed'>>('history-metadata-requests', () => ({}))
-  const context = computed(() => `${locale.value}:${revision.value}`)
+  const context = computed(() => JSON.stringify([historyKey.value, locale.value, revision.value]))
+  watch(historyKey, () => {
+    page.value = 1
+  }, { flush: 'sync' })
   const ids = computed(() => Object.keys(history.value).filter(id => repo.isMock || /^\d+$/.test(id)).sort((a, b) => history.value[b]!.updatedAt.localeCompare(history.value[a]!.updatedAt)))
   const visibleIds = computed(() => ids.value.slice((page.value - 1) * 21, page.value * 21))
   watch(() => ids.value.length, (total) => {

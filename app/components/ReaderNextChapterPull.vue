@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { createChapterPull, type ChapterPullPoint } from '~/utils/chapterPull'
+import type { ChapterNavigationResult } from '~/utils/chapterNavigation'
 
-const props = defineProps<{ contentId: string, nextTo: string, enabled: boolean, openNext: () => Promise<unknown> }>()
+const props = defineProps<{ contentId: string, nextTo: string, enabled: boolean, sheetOpen: boolean, openNext: () => Promise<ChapterNavigationResult> }>()
 const emit = defineEmits<{ pulling: [] }>()
 const { t } = useLocale()
 const gesture = createChapterPull()
@@ -79,10 +80,10 @@ async function release(point: ChapterPullPoint) {
   emit('pulling')
   try {
     const result = await props.openNext()
-    if (result === false || result instanceof Error) throw new Error('Navigation interrupted')
+    if (!disposed && !props.sheetOpen) failed.value = result === 'failed'
   }
   catch {
-    if (!disposed) failed.value = true
+    if (!disposed && !props.sheetOpen) failed.value = true
   }
   finally {
     if (!disposed) {
@@ -138,6 +139,12 @@ function scrollChanged() {
   if (contact && !atBottom()) rollback()
 }
 watch([() => props.enabled, () => props.nextTo], rollback)
+watch(() => props.sheetOpen, (open) => {
+  if (!open) return
+  failed.value = false
+  visible.value = false
+  rollback()
+})
 onMounted(() => {
   content = document.getElementById(props.contentId)
   content?.addEventListener('touchstart', touchStart, { passive: true })

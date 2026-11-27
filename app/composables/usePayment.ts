@@ -5,8 +5,9 @@ import { checkoutRequests, pendingOrderKey, pendingOrderFromStorage, type Active
 export function usePayment() {
   const pendingOrder = useState<PendingOrder | null>('payment-pending', () => null)
   const activeCheckouts = useState<ActiveCheckouts>('payment-checkout-active', () => ({}))
+  const subscriptionActions = useState<Record<string, string | undefined>>('payment-subscription-actions', () => ({}))
   const { user, revision } = useAccount()
-  const checkoutActive = computed(() => !!activeCheckouts.value[String(user.value?.id)])
+  const checkoutActive = computed(() => !!activeCheckouts.value[String(user.value?.id)] || !!subscriptionActions.value[String(user.value?.id)])
   const readyChapter = useState<{ userId: string, revision: number, target: PaymentChapter, chapter: Chapter } | null>('payment-ready-chapter', () => null)
   function restore() {
     if (!import.meta.client) return
@@ -17,15 +18,23 @@ export function usePayment() {
   }
   function beginCheckout(input: Pick<CheckoutAttempt, 'kind' | 'productId' | 'payName' | 'returnTo' | 'chapter'>) {
     if (!user.value) throw new Error('Please sign in to continue.')
-    const attempt = checkoutRequests(activeCheckouts.value, sessionStorage).begin({
+    sessionStorage.removeItem(`mando-plan-change:${user.value.id}`)
+    const attempt = checkoutRequests(activeCheckouts.value, sessionStorage, subscriptionActions.value).begin({
       ...input, chapter: paymentChapter(input.chapter), id: crypto.randomUUID(),
       userId: String(user.value.id),
     })
-    pendingOrder.value = null
     return attempt
   }
-  function finishCheckout(attempt: CheckoutAttempt, orderId: string) {
-    const order = checkoutRequests(activeCheckouts.value, sessionStorage).complete(attempt, orderId)
+  function beginSubscriptionAction() {
+    if (!user.value) throw new Error('Please sign in to continue.')
+    const owner = String(user.value.id)
+    return checkoutRequests(activeCheckouts.value, sessionStorage, subscriptionActions.value).beginAction({ owner, id: crypto.randomUUID() })
+  }
+  function endSubscriptionAction(action: { owner: string, id: string }) {
+    checkoutRequests(activeCheckouts.value, sessionStorage, subscriptionActions.value).endAction(action)
+  }
+  function finishCheckout(attempt: CheckoutAttempt, orderId: string, url?: string) {
+    const order = checkoutRequests(activeCheckouts.value, sessionStorage).complete(attempt, orderId, url)
     if (String(user.value?.id) === attempt.userId) pendingOrder.value = order
   }
   function endCheckout(attempt: CheckoutAttempt) {
@@ -62,5 +71,5 @@ export function usePayment() {
   watch(revision, () => {
     readyChapter.value = null
   }, { flush: 'sync' })
-  return { pendingOrder, checkoutActive, restore, beginCheckout, finishCheckout, endCheckout, clear, savePurchase, prepareChapter, consumeChapter }
+  return { pendingOrder, checkoutActive, restore, beginCheckout, finishCheckout, endCheckout, beginSubscriptionAction, endSubscriptionAction, clear, savePurchase, prepareChapter, consumeChapter }
 }

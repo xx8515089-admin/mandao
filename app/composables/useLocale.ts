@@ -1,7 +1,7 @@
 import { isLocale, localeTags, type Locale } from '~/locales/messages'
 import { translate } from '~/utils/translate'
 
-export function useLocale() {
+export function createAppLocale() {
   const saved = useCookie<string>('mando-language', {
     maxAge: 60 * 60 * 24 * 365,
     sameSite: 'lax',
@@ -27,12 +27,16 @@ export function useLocale() {
           timeZone: /^\d{4}-\d{2}-\d{2}$/.test(value) ? 'UTC' : undefined,
           ...options,
         }).format(new Date(value))
-  const money = (value: number) =>
-    new Intl.NumberFormat(localeTag.value, { style: 'currency', currency: 'USD' }).format(value)
+  const money = (value: number, currency = 'USD') =>
+    new Intl.NumberFormat(localeTag.value, { style: 'currency', currency }).format(value)
   const number = (value: number) =>
     new Intl.NumberFormat(localeTag.value, {
       notation: 'compact',
       maximumFractionDigits: 1,
     }).format(value)
   return { locale, localeTag, setLocale, t, date, money, number }
+}
+
+export function useLocale() {
+  return useNuxtApp().$appLocale
 }

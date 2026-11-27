@@ -2,7 +2,9 @@ import type { Chapter, Comic, ReadingPosition } from '~/types/comic'
 import { measuredReadingAnchor } from '~/utils/readingPosition'
 
 export function useReaderPosition(contentId: string, comicId: string, chapterNumber: number, chapter: () => Chapter | null | undefined, comic: () => Comic | null | undefined) {
-  const { history, markRead } = useLibrary()
+  const { history, historyKey, markRead } = useLibrary()
+  const readingKey = historyKey.value
+  const { query } = useRoute()
   const restoreThrough = ref(-1)
   let content: HTMLElement | null = null
   let observer: ResizeObserver | undefined
@@ -22,13 +24,13 @@ export function useReaderPosition(contentId: string, comicId: string, chapterNum
   function save() {
     clearTimeout(saveTimer)
     if (!readable || !lastPosition || leaving) return
-    markRead(comicId, chapterNumber, lastPosition, comic() || undefined)
+    markRead(comicId, chapterNumber, lastPosition, readingKey === historyKey.value ? comic() || undefined : undefined, readingKey)
   }
   function pages() {
     return panelElements
   }
   function capture() {
-    if (!mounted || leaving || !readable || (target && !restored)) return
+    if (!mounted || leaving || readingKey !== historyKey.value || !readable || (target && !restored)) return
     const scrollY = Math.max(0, window.scrollY)
     const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
     lastPosition = {
@@ -48,7 +50,12 @@ export function useReaderPosition(contentId: string, comicId: string, chapterNum
     if (target.pageIndex !== undefined && elements.length) {
       const index = Math.min(target.pageIndex, elements.length - 1)
       // Images before the saved panel must have real heights before positioning.
-      if (elements.slice(0, index + 1).some(element => !(element instanceof HTMLImageElement) || !element.complete || !element.naturalWidth)) return
+      // Once the browser knows the intrinsic dimensions, layout is accurate even
+      // while the rest of an image is still downloading.
+      for (let i = 0; i <= index; i++) {
+        const element = elements[i]
+        if (!(element instanceof HTMLImageElement) || !element.naturalWidth) return
+      }
       const rect = elements[index]!.getBoundingClientRect()
       top = rect.top + window.scrollY + rect.height * (target.pageOffset || 0)
     }
@@ -99,13 +106,14 @@ export function useReaderPosition(contentId: string, comicId: string, chapterNum
     if (document.visibilityState === 'hidden') onPageHide()
   }
   function imageLoaded() {
+    if (leaving || readingKey !== historyKey.value) return
     if (!readable) {
       readable = true
       const saved = history.value[comicId]
       const position = saved?.chapter === chapterNumber && (!saved.position?.chapterId || saved.position.chapterId === chapter()?.id)
         ? saved.position
         : undefined
-      markRead(comicId, chapterNumber, { ...(position || { scrollY: 0 }), chapterId: chapter()?.id }, comic() || undefined)
+      markRead(comicId, chapterNumber, { ...(position || { scrollY: 0 }), chapterId: chapter()?.id }, comic() || undefined, readingKey)
     }
     if (mounted) {
       panelElements = [...(content?.querySelectorAll<HTMLElement>('[data-reader-page]') || [])]
@@ -117,7 +125,9 @@ export function useReaderPosition(contentId: string, comicId: string, chapterNum
     content = document.getElementById(contentId)
     panelElements = [...(content?.querySelectorAll<HTMLElement>('[data-reader-page]') || [])]
     const saved = history.value[comicId]
-    if (saved?.chapter === chapterNumber && saved.position
+    const offset = typeof query.scrollTop === 'string' && query.scrollTop.trim() ? Number(query.scrollTop) : NaN
+    if (Number.isFinite(offset) && offset >= 0) target = { scrollY: offset }
+    else if (query.readType !== '0' && saved?.chapter === chapterNumber && saved.position
       && (!saved.position.chapterId || !chapter()?.id || saved.position.chapterId === chapter()?.id)) {
       target = { ...saved.position }
       restoreThrough.value = Math.min(target.pageIndex ?? -1, (chapter()?.pages.length || 1) - 1)

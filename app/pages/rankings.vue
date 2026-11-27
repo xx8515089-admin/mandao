@@ -3,7 +3,7 @@ import { normalizeQuery } from '~/utils/catalog'
 
 const route = useRoute()
 await navigateTo(
-  { path: '/explore', query: { sort: normalizeQuery(route.query).sort } },
+  { path: '/explore', query: { ...route.query, sort: normalizeQuery(route.query).sort } },
   { replace: true, redirectCode: 301 },
 )
 </script>

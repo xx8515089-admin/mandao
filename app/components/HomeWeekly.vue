@@ -57,8 +57,8 @@ const weekdays = computed(() => WEEK_DAYS.map((day) => {
           class="catalog-rail"
         >
           <ComicCard
-            v-for="comic in selectedComics"
-            :key="comic.id"
+            v-for="(comic, index) in selectedComics"
+            :key="index"
             :comic="comic"
             compact
           />

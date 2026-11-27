@@ -1,7 +1,8 @@
-// Home recommendations and genres depend on language, not the signed-in account.
+// Public catalogues vary by language and content preference.
 // Chapter access and personal data continue to use the account-aware context.
 export function useCatalogContext() {
   const config = useRuntimeConfig()
   const { locale } = useLocale()
-  return computed(() => JSON.stringify([config.public.apiBase, String(config.public.useMock) === 'true', locale.value]))
+  const { $nsfwEnabled, $entry } = useNuxtApp()
+  return computed(() => JSON.stringify([config.public.apiBase, String(config.public.useMock) === 'true', locale.value, $nsfwEnabled.value === true, $entry.effectiveChannel.value]))
 }

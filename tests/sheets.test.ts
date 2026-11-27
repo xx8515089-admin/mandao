@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { accountDestinations, loginChapterTarget, loginReturnTo, parseSheets, sheetAfterLogin, unlockChapterPosition } from '../app/utils/sheets.ts'
+import { accountDestinations, loginChapterTarget, loginReturnTo, parseSheets, readerPurchaseBackSteps, readerUnlockComic, sheetAfterLogin, unlockChapterPosition } from '../app/utils/sheets.ts'
 
 test('sheet deep links preserve nested flows', () => {
   assert.deepEqual(parseSheets('premium.login.email.reset'), ['premium', 'login', 'email', 'reset'])
@@ -14,6 +14,25 @@ test('unlock targets accept only one positive, safe chapter position', () => {
   for (const input of [undefined, ['1'], '0', '-1', '1.2', '1e3', 'Infinity', '9007199254740992', '1/2']) {
     assert.equal(unlockChapterPosition(input), undefined)
   }
+})
+
+test('only a purchase for the currently displayed reader chapter exits the reader', () => {
+  assert.equal(readerUnlockComic('/read/10/5', 5), '10')
+  assert.equal(readerUnlockComic('/read/10/5/', 5), '10')
+  assert.equal(readerUnlockComic('/read/10/4', 5), undefined)
+  assert.equal(readerUnlockComic('/comic/10', 5), undefined)
+  assert.equal(readerUnlockComic('/read/10/5', undefined), undefined)
+})
+
+test('cancel returns to reading history and skips the locked reader entry under a stacked sheet', () => {
+  const reader = '/read/10/5'
+  assert.equal(readerPurchaseBackSteps(reader, '/bookshelf?tab=recent', null), 1)
+  assert.equal(readerPurchaseBackSteps(reader, '/read/10/4', null), 1)
+  assert.equal(readerPurchaseBackSteps(reader, `${reader}/?source=history#top`, '/history'), 2)
+  assert.equal(readerPurchaseBackSteps(reader, null, null), 0)
+  assert.equal(readerPurchaseBackSteps(reader, reader, null), 0)
+  assert.equal(readerPurchaseBackSteps(reader, reader, `${reader}?sheet=chapters`), 0)
+  assert.equal(readerPurchaseBackSteps(reader, '//example.com/', null), 0)
 })
 
 test('invalid sheet query strings cannot render partial or arbitrary panels', () => {

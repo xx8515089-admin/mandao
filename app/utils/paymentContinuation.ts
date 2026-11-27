@@ -1,12 +1,31 @@
 import { ApiError, apiCode, purchaseRejected } from './api.ts'
+import { checkoutUrl } from './purchase.ts'
 
 export interface PaymentChapter { comicId: string, chapterId: string, position: number }
 export type ChapterPurchaseState = 'buying' | 'purchased'
+export const chapterConfirmationRequired = -103
+export function paymentReturnPath(value: unknown): string {
+  if (value === '/account/subscription' || value === '/recharge?type=member') return value
+  return typeof value === 'string' && /^\/(read|comic)\/[\w-]+(?:\/[1-9]\d*)?$/.test(value) ? value : '/bookshelf'
+}
+export function paymentOrderStatus(value: unknown): -1 | 0 | 1 {
+  const status = value && typeof value === 'object' && 'status' in value ? value.status : undefined
+  if (status !== -1 && status !== 0 && status !== 1) throw new ApiError('Invalid service response.')
+  return status
+}
+export function singleChapterQuote(value: unknown): number {
+  if (!value || typeof value !== 'object') throw new ApiError('Invalid service response.')
+  const quote = value as { consume_icon_amount?: unknown, chapter_count?: unknown }
+  if (typeof quote.consume_icon_amount !== 'number' || !Number.isSafeInteger(quote.consume_icon_amount) || quote.consume_icon_amount < 0
+    || (quote.chapter_count !== 0 && quote.chapter_count !== 1) || (quote.chapter_count === 0 && quote.consume_icon_amount !== 0)) throw new ApiError('Invalid service response.')
+  return quote.consume_icon_amount
+}
 export interface PendingOrder {
   orderId: string
   userId: string
   returnTo?: string
   kind?: 'coin' | 'member'
+  checkoutUrl?: string
   chapter?: PaymentChapter
   chapterPurchase?: ChapterPurchaseState
 }
@@ -24,10 +43,16 @@ export function restorePendingOrder(value: unknown, userId: string): PendingOrde
   const item = value as Record<string, unknown>
   if (item.userId !== userId || typeof item.orderId !== 'string' || !item.orderId.trim()) return null
   const kind = item.kind === 'coin' || item.kind === 'member' ? item.kind : undefined
+  let url: string | undefined
+  try {
+    if (typeof item.checkoutUrl === 'string') url = checkoutUrl(item.checkoutUrl)
+  }
+  catch { /* Keep the order available for status checks. */ }
   return {
     orderId: item.orderId, userId,
-    returnTo: typeof item.returnTo === 'string' && /^\/(read|comic)\/[\w-]+(?:\/\d+)?$/.test(item.returnTo) ? item.returnTo : '/bookshelf',
+    returnTo: paymentReturnPath(item.returnTo),
     kind,
+    ...(url ? { checkoutUrl: url } : {}),
     chapter: kind ? paymentChapter(item.chapter) : undefined,
     chapterPurchase: item.chapterPurchase === 'buying' || item.chapterPurchase === 'purchased' ? item.chapterPurchase : undefined,
   }
@@ -39,6 +64,7 @@ export async function continuePaidChapter<T>(order: PendingOrder, actions: {
   buy: () => Promise<unknown>
   isMember?: () => boolean
   savePurchase: (state: ChapterPurchaseState | undefined) => void
+  confirmed?: boolean
 }): Promise<T> {
   try {
     return await actions.read()
@@ -50,6 +76,7 @@ export async function continuePaidChapter<T>(order: PendingOrder, actions: {
   if (order.kind !== 'coin' || actions.isMember?.()) throw new ApiError('Your membership is activating. Please try again shortly.', -101)
   // A refresh or lost purchase response must check access, not charge a second time.
   if (order.chapterPurchase) throw new ApiError('Your chapter purchase is being confirmed. Please try again shortly.', -101)
+  if (!actions.confirmed) throw new ApiError('Please confirm the chapter purchase after recharging.', chapterConfirmationRequired)
   actions.savePurchase('buying')
   try {
     await actions.buy()

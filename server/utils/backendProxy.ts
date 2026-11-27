@@ -3,6 +3,7 @@ import { backendRoutes, sessionBoundMutations, sessionCookie } from './backend'
 import { sessionIdentity } from './sessionIdentity'
 import { BackendResponseConfigurationError, decodeBackendResponse } from './backendResponse'
 import type { verifyGoogleCredential } from './googleAuth'
+import { entryValue } from '../../shared/entryAttribution'
 
 export async function proxyBackend(event: H3Event, path: string, googleProfile?: Awaited<ReturnType<typeof verifyGoogleCredential>>) {
   setResponseHeader(event, 'Cache-Control', 'private, no-store')
@@ -16,31 +17,47 @@ export async function proxyBackend(event: H3Event, path: string, googleProfile?:
   if (!config.backendBase || !config.packageName)
     throw createError({ statusCode: 503, statusMessage: 'API environment is not configured', data: { message: 'API environment is not configured. Set NUXT_BACKEND_BASE and NUXT_PACKAGE_NAME.' } })
   const query = getQuery(event)
+  let businessChannel = entryValue(query.mandoChannel) || config.channelId
   const language = String(query.comics_language || 'en')
   const token = getCookie(event, sessionCookie)
   const expectedSession = getHeader(event, 'x-mando-session')
-  if (sessionBoundMutations.has(path) && !token) return { code: -401, message: 'Please sign in to continue.', data: null }
+  // A catalog request can claim the first-subscription offer when discounts is set.
+  const offerCatalog = path === 'api/config/goods' || path === 'payment/subscription/price/list'
+  const claimsOffer = offerCatalog && query.discounts != null && query.discounts !== '0'
+  const sessionBound = claimsOffer || sessionBoundMutations.has(path)
+  if (sessionBound && !token) return { code: -401, message: 'Please sign in to continue.', data: null }
   // Cookies are shared between tabs, while the displayed account is not.
   // Refuse an old page's action before forwarding it as the new cookie owner.
-  if (path !== 'api/user/register' && (expectedSession !== undefined || sessionBoundMutations.has(path)) && expectedSession !== sessionIdentity(token))
+  if (path !== 'api/user/register' && (expectedSession !== undefined || sessionBound) && expectedSession !== sessionIdentity(token))
     return { code: -409, message: 'Your account changed. Please sign in again.', data: null, requestRejected: true }
   const headers: Record<string, string> = {
     'X-Package-Name': config.packageName,
     'device': 'web',
-    'R-18': '0',
+    'R-18': query.mandoContentMode === '1' || (query.mandoContentMode !== '0' && getCookie(event, 'mando-nsfw') === 'true') ? '1' : '0',
   }
   if (token) headers.Authorization = token
-  if (config.channelId) headers['X-Channel-Id'] = config.channelId
-  const body: Record<string, unknown> | undefined = googleProfile ?? (event.method === 'POST' ? await readBody(event) : undefined)
+  if (config.channelId) {
+    headers['X-Channel-Id'] = config.channelId
+    headers.channelId = config.channelId
+  }
+  const input = event.method === 'POST' ? await readBody(event) : undefined
+  const body: Record<string, unknown> | undefined = googleProfile ? { ...googleProfile } : input
   if (path === 'api/user/register') {
     // Google profiles can only be supplied internally by the verified auth route.
     if (!googleProfile && (!body || body.type !== 'email'))
       throw createError({ statusCode: 400, statusMessage: 'Unsupported sign-in provider' })
+    if (body) {
+      // Only attribution fields are copied from the browser for a verified Google login.
+      for (const field of ['channelId', 'click_id', 'pixel_id']) {
+        body[field] = entryValue(input?.[field])
+      }
+      businessChannel = entryValue(body.channelId) || config.channelId
+    }
   }
   // App JSON fields override Query values upstream. Keep the configured product
   // context consistent even when callers send those fields in a request body.
   if (body && typeof body === 'object' && !Array.isArray(body)) {
-    delete body.channelId
+    if (path !== 'api/user/register') delete body.channelId
     delete body.channel_id
     delete body.device
     delete body.comics_language
@@ -51,11 +68,11 @@ export async function proxyBackend(event: H3Event, path: string, googleProfile?:
   const url = new URL(`${config.backendBase.replace(/\/$/, '')}/${path}`)
   for (const [key, value] of Object.entries(query)) {
     if (path === 'api/user/register' && !['comics_language'].includes(key)) continue
-    if (['channelId', 'channel_id', 'device', 'comics_language', 'comicsLanguage', 'r18', 'r_18'].includes(key) || value == null) continue
+    if (['channelId', 'channel_id', 'mandoChannel', 'mandoContentMode', 'device', 'comics_language', 'comicsLanguage', 'r18', 'r_18'].includes(key) || value == null) continue
     for (const item of Array.isArray(value) ? value : [value]) url.searchParams.append(key, String(item))
   }
   url.searchParams.set('comics_language', ['en', 'de', 'fr', 'ja', 'es', 'pt'].includes(language) ? language : 'en')
-  if (config.channelId) url.searchParams.set('channelId', config.channelId)
+  if (businessChannel) url.searchParams.set('channelId', businessChannel)
   let payload: unknown
   try {
     payload = await $fetch<unknown>(url.href, {

@@ -82,6 +82,7 @@
   background: var(--surface);
 }
 .me-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -89,11 +90,24 @@
   width: 100%;
   padding: 12px 15px;
   text-align: left;
-  border-bottom: 1px solid var(--line);
   font-size: 12px;
 }
+.me-row:first-child {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
 .me-row:last-child {
-  border-bottom: 0;
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+}
+.me-row:not(:last-child)::after {
+  position: absolute;
+  inset-inline: 14px;
+  bottom: 0;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+  content: '';
 }
 .me-row > span {
   flex: 1;
@@ -109,9 +123,16 @@
   color: var(--muted);
   font-size: 10px;
 }
-button.me-row:hover,
-a.me-row:hover {
-  background: var(--raised);
+.me-row:focus-visible {
+  outline-offset: -2px;
+}
+:is(button, a).me-row:active > :is(svg, small) {
+  color: inherit;
+}
+@media (hover: hover) {
+  :is(button, a).me-row:hover {
+    background-color: var(--accent-soft);
+  }
 }
 .account-legal {
   display: flex;

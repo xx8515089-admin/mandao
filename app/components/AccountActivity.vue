@@ -17,8 +17,8 @@ watch(listKey, () => {
 }, { flush: 'sync' })
 async function loadPage(currentPage: number): Promise<{ list: ActivityItem[], total: number }> {
   const { data } = await api<PayOrderRecordVOPage | UserCoinRecordPage>(props.kind === 'orders' ? '/payment/orderRecord/list' : '/user/coinRecord/list', { query: { page: currentPage, pageSize } })
-  const list = (data.records || []).map((item, index) => ({ ...item, id: item.id == null ? `page-${currentPage}-${index}` : String(item.id) }))
-  return { list, total: data.total ?? list.length }
+  const list = (data.records || []).filter(item => props.kind !== 'orders' || ('type' in item && (item.type === 1 || item.type === 2))).map((item, index) => ({ ...item, id: item.id == null ? `page-${currentPage}-${index}` : String(item.id) }))
+  return { list, total: data.total ?? data.records?.length ?? 0 }
 }
 const requestKey = computed(() => `${listKey.value}:${infinite.value ? 1 : page.value}`)
 const { data, error, status, refresh } = useAsyncData(requestKey, async () => {
@@ -100,8 +100,8 @@ function coinChange(value: ActivityItem['coin']) {
           <h3>{{ item.money == null ? '—' : money(item.money) }}</h3>
           <span
             class="order-status"
-            :class="item.status === 1 ? 'is-paid' : item.status === -1 ? 'is-failed' : 'is-pending'"
-          ><span aria-hidden="true" />{{ t(item.status === 1 ? 'Paid' : item.status === -1 ? 'Failed' : 'Pending') }}</span>
+            :class="item.isRefund === 1 ? 'is-refunded' : item.status === 1 ? 'is-paid' : item.status === -1 ? 'is-failed' : 'is-pending'"
+          ><span aria-hidden="true" />{{ t(item.isRefund === 1 ? 'Refunded' : item.status === 1 ? 'Paid' : item.status === -1 ? 'Failed' : 'Pending') }}</span>
         </div>
         <dl class="order-record-details">
           <div>

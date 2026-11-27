@@ -3,7 +3,7 @@ import type { Comic } from '~/types/comic'
 
 const props = defineProps<{ knownComics: Comic[] }>()
 const { t } = useLocale()
-const { history } = useLibrary()
+const { history, historyRoute, resumeRoute } = useLibrary()
 const entries = computed(() => {
   const known = new Map(props.knownComics.map(comic => [comic.id, comic]))
   return Object.entries(history.value)
@@ -22,14 +22,14 @@ const entries = computed(() => {
     <SectionHeading
       id="continue-reading-title"
       :title="t('Continue reading')"
-      to="/history"
+      :to="historyRoute('/history')"
       :label="t('See all')"
     />
     <div class="catalog-rail">
       <NuxtLink
         v-for="entry in entries"
         :key="entry.id"
-        :to="`/read/${encodeURIComponent(entry.id)}/${entry.progress.chapter}`"
+        :to="resumeRoute(entry.id, entry.progress.chapter)"
         class="continue-card"
       >
         <div class="continue-cover">

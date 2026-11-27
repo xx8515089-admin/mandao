@@ -37,13 +37,6 @@ useSeoMeta({ title: 'Recharge · MANDO' })
         :size="23"
       /></NuxtLink>
       <h1>{{ t('Recharge') }}</h1>
-      <NuxtLink
-        to="/account/orders"
-        :aria-label="t('Order management')"
-      ><AppIcon
-        name="Receipt"
-        :size="20"
-      /></NuxtLink>
     </header>
     <RechargePanel
       v-model:kind="kind"

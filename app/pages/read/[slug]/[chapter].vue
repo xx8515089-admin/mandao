@@ -13,8 +13,13 @@ const { loggedIn, balance, isMember, revision } = useAccount()
 const { automaticUnlock } = useAccountPreferences()
 const { confirmationRequired } = useSessionBinding()
 const { consumeChapter, prepareChapter } = usePayment()
-const { purchase } = useChapterPurchase()
-definePageMeta({ key: route => route.path })
+const { purchase, hasConfirmedPurchase } = useChapterPurchase()
+definePageMeta({
+  key: (route) => {
+    const { $entry, $nsfwEnabled } = useNuxtApp()
+    return JSON.stringify([route.path, $entry.effectiveChannel.value, $nsfwEnabled.value === true])
+  },
+})
 const route = useRoute()
 const readerId = useId()
 const repo = useComicRepository()
@@ -26,22 +31,25 @@ const initialContext = context.value
 const comic = computed(() => detail.value || readingHistoryComic(slug.value, saved || { chapter: 1, updatedAt: '' }))
 const number = computed(() => validChapter(route.params.chapter, Number.MAX_SAFE_INTEGER))
 if (number.value === null) throw createError(contentError({ statusCode: 404 }, 'this chapter'))
+const chapterKey = computed(() => `chapter-${context.value}-${slug.value}-${number.value}`)
 const chapterRequest = useAsyncData(
-  () => `chapter-${context.value}-${slug.value}-${number.value}`,
+  chapterKey,
   async () => {
+    const key = chapterKey.value
+    const position = number.value!
     try {
-      const resumed = consumeChapter(slug.value, number.value!)
+      const resumed = consumeChapter(slug.value, position)
       if (resumed) {
         await ensureComic()
         // A verified payment may grant membership access, not chapter ownership.
-        return { chapter: resumed, code: 0, message: '' }
+        return { key, chapter: resumed, code: 0, message: '' }
       }
-      const savedId = context.value === initialContext && saved?.chapter === number.value ? saved.position?.chapterId : undefined
-      return { chapter: await loadReadingChapter(number.value!, savedId, ensureComic, async (id, position) => {
+      const savedId = context.value === initialContext && saved?.chapter === position ? saved.position?.chapterId : undefined
+      return { key, chapter: await loadReadingChapter(position, savedId, ensureComic, async (id, position) => {
         const listed = detail.value?.chapterList?.find(item => item.id === id)
         // The directory already identifies a paid chapter. With auto unlock,
         // buy first instead of requesting images just to receive a payment gate.
-        if (loggedIn.value && !isMember.value && automaticUnlock.value && listed && !listed.readable && listed.coins > 0) {
+        if (loggedIn.value && !isMember.value && automaticUnlock.value && listed && !listed.readable && listed.coins > 0 && !hasConfirmedPurchase(id)) {
           throw new ApiError('Unlock this chapter', -101)
         }
         return repo.chapterById(id, position)
@@ -49,13 +57,15 @@ const chapterRequest = useAsyncData(
       }
     }
     catch (cause) {
-      return { chapter: null, code: apiCode(cause) || -1, message: apiMessage(cause),
+      return { key, chapter: null, code: apiCode(cause) || -1, message: apiMessage(cause),
       }
     }
   },
   { lazy: true },
 )
-const { data: access, error, refresh: refreshChapter, status } = chapterRequest
+const { data: chapterData, error, refresh: refreshChapter, status } = chapterRequest
+// The previous account's chapter can remain in async data while the new key loads.
+const access = computed(() => chapterData.value?.key === chapterKey.value ? chapterData.value : undefined)
 // Client navigation renders immediately. SSR still includes the initial pages.
 if (import.meta.server) {
   await chapterRequest
@@ -64,6 +74,8 @@ if (import.meta.server) {
 }
 const chapter = computed(() => access.value?.chapter)
 const selectedChapter = computed(() => comic.value?.chapterList?.[(number.value || 1) - 1])
+const purchaseConfirmed = computed(() => hasConfirmedPurchase(selectedChapter.value?.id ?? ''))
+const canUnlockChapter = computed(() => access.value?.code === -101 && !isMember.value && !purchaseConfirmed.value)
 const purchasing = ref(false)
 const purchaseMessage = ref('')
 let purchaseActive = true
@@ -85,7 +97,7 @@ async function buyChapter() {
     if (!current() || !selectedChapter.value) return
     const selected = selectedChapter.value
     target = { comicId: slug.value, chapterId: selected.id, position: number.value! }
-    if (isMember.value || selected.readable || selected.coins === 0) {
+    if (isMember.value || selected.readable || selected.coins === 0 || hasConfirmedPurchase(selected.id)) {
       await refreshChapter()
       return
     }
@@ -94,7 +106,6 @@ async function buyChapter() {
     if (!current()) return
     if (result.individuallyPurchased) selected.readable = true
     if (result.chapter) prepareChapter(target, result.chapter)
-    if (result.individuallyPurchased) void balance().catch(() => {})
     await refreshChapter()
   }
   catch (cause) {
@@ -166,15 +177,17 @@ watch([chapter, sheet], () => {
   readingTap.cancel()
   if (sheet.value || !chapter.value || (!chapter.value.demo && !chapter.value.pages.length)) controlsVisible.value = true
 })
-let automaticAttempted = false
-watch([access, automaticUnlock, loggedIn, isMember, sheet], async () => {
-  if (!automaticUnlock.value) automaticAttempted = false
-  if (!import.meta.client || confirmationRequired.value || isMember.value || sheet.value || automaticAttempted || !automaticUnlock.value || !loggedIn.value || access.value?.code !== -101) return
-  automaticAttempted = true
+let automaticAttemptedKey: string | undefined
+watch([access, automaticUnlock, loggedIn, isMember], async () => {
+  if (!automaticUnlock.value) automaticAttemptedKey = undefined
+  if (!import.meta.client || confirmationRequired.value || !canUnlockChapter.value || sheet.value
+    || automaticAttemptedKey === chapterKey.value || !automaticUnlock.value || !loggedIn.value) return
+  automaticAttemptedKey = chapterKey.value
   await buyChapter()
 }, { immediate: true })
-watch(access, (value) => {
-  if (import.meta.client && !isMember.value && value?.code === -101 && !automaticUnlock.value && !sheet.value) {
+watch([access, canUnlockChapter, automaticUnlock, confirmationRequired, loggedIn], () => {
+  if (import.meta.client && canUnlockChapter.value && !sheet.value
+    && (!automaticUnlock.value || confirmationRequired.value || !loggedIn.value)) {
     void openSheet('unlock', { chapter: number.value! })
   }
 }, { immediate: true })
@@ -225,8 +238,8 @@ useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` }
       v-if="!chapter && status !== 'pending' && status !== 'idle' && !purchasing"
       class="empty-state"
     >
-      <h2>{{ t(access?.code === -401 ? 'Sign in to read this chapter' : access?.code === -101 && !isMember ? 'Unlock this chapter' : 'Chapter unavailable') }}</h2>
-      <p>{{ access?.message }}</p>
+      <h2>{{ t(access?.code === -401 ? 'Sign in to read this chapter' : canUnlockChapter ? 'Unlock this chapter' : 'Chapter unavailable') }}</h2>
+      <p>{{ access?.code === -101 && purchaseConfirmed ? t('Your chapter purchase is being confirmed. Please try again shortly.') : access?.message }}</p>
       <button
         v-if="access?.code === -401"
         class="button primary"
@@ -234,7 +247,7 @@ useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` }
       >
         {{ t('Sign in') }}
       </button>
-      <template v-else-if="access?.code === -101 && !isMember">
+      <template v-else-if="canUnlockChapter">
         <button
           class="button primary"
           :disabled="purchasing"
@@ -343,17 +356,6 @@ useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` }
             t(chapter.demo ? 'preview complete' : chapter.pages.length ? 'complete' : 'coming soon')
           }}
           —</span>
-        <div
-          v-if="number === comic.chapters"
-          class="reader-pagination"
-        >
-          <NuxtLink
-            to="/bookshelf"
-            class="button primary"
-          >{{
-            t('All caught up · Library')
-          }}</NuxtLink>
-        </div>
       </div>
     </template>
     <ReaderNextChapterPull
@@ -362,6 +364,7 @@ useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` }
       :next-to="`/read/${comic.id}/${number + 1}`"
       :open-next="() => openChapter(number! + 1)"
       :enabled="!sheet && status !== 'pending' && !openingChapter"
+      :sheet-open="!!sheet"
       @pulling="readingTap.cancel"
     />
     <ReaderScrollHandle

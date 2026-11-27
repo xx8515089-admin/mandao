@@ -24,9 +24,9 @@ const provider = computed(() => ({ google: 'Google', facebook: 'Facebook', apple
 const appearanceLabel = computed(() => ({ dark: 'Dark', light: 'Light', system: 'System' } as Record<string, string>)[appearance.value] || 'System')
 const accountLinks = [
   { label: 'Account management', to: '/account/settings', icon: 'UserRound' },
+  { label: 'Manage membership', to: '/account/subscription', icon: 'Crown' },
   { label: 'Coin history', to: '/account/coins', icon: 'Wallet' },
   { label: 'Order management', to: '/account/orders', icon: 'Receipt' },
-  { label: 'AI Characters', to: '/account/characters', icon: 'Sparkles' },
 ] as const
 useSeoMeta({ title: 'Me · MANDO' })
 </script>
@@ -108,10 +108,10 @@ useSeoMeta({ title: 'Me · MANDO' })
       class="me-value-area"
       :aria-label="t('Premium membership')"
     >
-      <button
+      <NuxtLink
         class="me-membership"
         :class="{ 'is-member': user?.member === 1 }"
-        @click="navigateTo(user?.member === 1 ? '/account/subscription' : '/recharge?type=member')"
+        to="/recharge?type=member"
       >
         <span class="me-membership-top">
           <span class="me-plus-label">MANDO <b>PLUS</b></span>
@@ -146,13 +146,13 @@ useSeoMeta({ title: 'Me · MANDO' })
           </span>
         </span>
         <span class="me-membership-cta">
-          <span>{{ t(user?.member === 1 ? 'Manage membership' : 'View plans') }}</span>
+          <span>{{ t('View plans') }}</span>
           <AppIcon
             name="ArrowRight"
             :size="18"
           />
         </span>
-      </button>
+      </NuxtLink>
 
       <div
         v-if="loggedIn"
@@ -359,9 +359,8 @@ useSeoMeta({ title: 'Me · MANDO' })
 .me-topup:focus-visible { outline-offset: -3px; }
 .me-page .menu-section { margin-top: 22px; }
 .me-page .menu-heading { font-size: 10px; letter-spacing: .6px; margin: 0 0 9px 3px; }
-.me-page .me-menu { border-radius: 17px; padding-inline: 14px; }
-.me-page .me-row { padding: 13px 2px; gap: 12px; min-height: 54px; font-size: 12px; }
-.me-page .me-row > svg:first-child { color: var(--muted); }
+.me-page .me-menu { border-radius: 17px; }
+.me-page .me-row { padding: 13px 16px; gap: 12px; min-height: 54px; font-size: 12px; }
 .me-page .me-row > small { max-width: 35%; text-align: right; }
 .me-page .me-row > svg:last-child { width: 14px; }
 .me-page .me-support { margin-top: 14px; }

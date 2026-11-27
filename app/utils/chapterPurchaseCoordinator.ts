@@ -7,13 +7,20 @@ interface Receipt {
   state: 'buying' | 'purchased'
 }
 export interface ChapterPurchaseResult<T> { chapter?: T, individuallyPurchased: boolean }
+export interface ChapterPurchaseReceiptStore {
+  // Return an existing receipt, or commit the pending receipt before returning null.
+  reserve: (key: string, pending: string) => Promise<string | null>
+  setItem: (key: string, value: string) => Promise<void>
+  removeItem: (key: string) => Promise<void>
+}
 interface PurchaseActions<T> {
   userId: string
   current: () => boolean
   isMember: () => boolean
-  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+  storage: ChapterPurchaseReceiptStore | Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   read: (target: PaymentChapter) => Promise<T>
   buy: (target: PaymentChapter) => Promise<unknown>
+  onConfirmed?: (individuallyPurchased: boolean) => void
   lock?: (key: string, run: () => Promise<ChapterPurchaseResult<T>>) => Promise<ChapterPurchaseResult<T>>
 }
 
@@ -34,9 +41,13 @@ export function createChapterPurchaseCoordinator<T>() {
       async function run(): Promise<ChapterPurchaseResult<T>> {
         requireCurrent()
         if (actions.isMember()) return { individuallyPurchased: false }
+        const { storage } = actions
+        const pending: Receipt = { userId: actions.userId, chapterId: target!.chapterId, state: 'buying' }
         let receipt: Receipt | undefined
         try {
-          const raw = actions.storage.getItem(key)
+          const raw = 'reserve' in storage
+            ? await storage.reserve(key, JSON.stringify(pending))
+            : storage.getItem(key)
           if (raw !== null) {
             const saved: unknown = JSON.parse(raw)
             if (!saved || typeof saved !== 'object') throw new Error('Invalid receipt')
@@ -50,31 +61,44 @@ export function createChapterPurchaseCoordinator<T>() {
           try {
             const chapter = await actions.read(target!)
             requireCurrent()
-            return { chapter, individuallyPurchased: receipt.state === 'purchased' && !actions.isMember() }
+            const individuallyPurchased = receipt.state === 'purchased' && !actions.isMember()
+            actions.onConfirmed?.(individuallyPurchased)
+            return { chapter, individuallyPurchased }
           }
           catch (error) {
             if (apiCode(error) === -101) throw new ApiError('Your chapter purchase is being confirmed. Please try again shortly.', -101)
             throw error
           }
         }
-        requireCurrent()
-        if (actions.isMember()) return { individuallyPurchased: false }
-        const pending: Receipt = { userId: actions.userId, chapterId: target!.chapterId, state: 'buying' }
-        try {
-          actions.storage.setItem(key, JSON.stringify(pending))
+        if ('reserve' in storage) {
+          // The browser may have switched accounts while the transaction waited.
+          if (!actions.current() || actions.isMember()) {
+            await storage.removeItem(key)
+            requireCurrent()
+            return { individuallyPurchased: false }
+          }
         }
-        catch { throw new ApiError('Unable to save purchase recovery data. Please enable browser storage and try again.') }
+        else {
+          requireCurrent()
+          if (actions.isMember()) return { individuallyPurchased: false }
+          try {
+            storage.setItem(key, JSON.stringify(pending))
+          }
+          catch { throw new ApiError('Unable to save purchase recovery data. Please enable browser storage and try again.') }
+        }
         try {
           await actions.buy(target!)
           // Preserve the original account's receipt even if its UI has gone away.
-          actions.storage.setItem(key, JSON.stringify({ ...pending, state: 'purchased' }))
+          await storage.setItem(key, JSON.stringify({ ...pending, state: 'purchased' }))
+          const individuallyPurchased = !actions.isMember()
+          actions.onConfirmed?.(individuallyPurchased)
           requireCurrent()
-          return { individuallyPurchased: !actions.isMember() }
+          return { individuallyPurchased }
         }
         catch (error) {
           // Only explicit rejection permits another buy. Network/unknown errors
           // may have happened after the server committed its debit.
-          if (purchaseRejected(error)) actions.storage.removeItem(key)
+          if (purchaseRejected(error)) await storage.removeItem(key)
           throw error
         }
       }

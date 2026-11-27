@@ -150,6 +150,32 @@
   color: var(--muted);
   opacity: .75;
 }
+.auth-password-field {
+  position: relative;
+}
+.sheet-form .auth-password-field input {
+  padding-inline-end: 52px;
+}
+.auth-password-field input::-ms-reveal {
+  display: none;
+}
+.auth-password-field > button {
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-end: 4px;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.auth-password-field > button:hover:not(:disabled),
+.auth-password-field > button:focus-visible {
+  color: var(--ink);
+}
+.auth-password-field > button:focus-visible {
+  outline-offset: -2px;
+}
 .verification-code-field {
   display: flex;
   align-items: center;

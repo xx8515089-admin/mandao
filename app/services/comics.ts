@@ -11,26 +11,23 @@ export function useComicRepository() {
   const config = useRuntimeConfig()
   const mock = String(config.public.useMock) === 'true'
   const api = useApi()
-  const { locale } = useLocale()
   const revision = useState('account-revision', () => 0)
   const catalogContext = useCatalogContext()
   const initialization = useState<{ context: string, data: Home } | null>('comics-initialization', () => null)
   const initRequests = useNuxtApp().$comicInitRequests
-  const initGeneration = useState('comics-initialization-generation', () => 0)
   const initContext = () => catalogContext.value
   const cache = import.meta.client ? useNuxtApp().$catalogCache : undefined
-  const cacheKey = (resource: string, args: unknown) => JSON.stringify([config.public.apiBase, mock, locale.value, resource === 'home' ? 'catalog' : revision.value, resource, args])
-  function cached<T>(resource: string, args: unknown, load: () => Promise<T>, ttl = 60000) {
+  const cacheKey = (resource: string, args: unknown) => JSON.stringify([catalogContext.value, resource === 'home' ? 'catalog' : revision.value, resource, args])
+  function cached<T>(resource: string, args: unknown, load: () => Promise<T>, fresh = false) {
     const key = cacheKey(resource, args)
-    return cache ? cache.read(key, load, ttl) : load()
+    return cache ? cache.read(key, load, 60000, fresh) : load()
   }
-  async function initialize(): Promise<Home> {
+  async function initialize(fresh = false): Promise<Home> {
     const context = initContext()
-    const generation = initGeneration.value
-    if (initialization.value?.context === context) return initialization.value.data
+    if (!fresh && initialization.value?.context === context) return initialization.value.data
     return initRequests.read(context, async () => {
       const data = (await api<Home>('/api/comics/init', { method: 'GET', query: { isWeb: 1 } })).data || {}
-      if (initContext() === context && initGeneration.value === generation) initialization.value = { context, data }
+      if (initContext() === context) initialization.value = { context, data }
       return data
     }, 0)
   }
@@ -68,16 +65,10 @@ export function useComicRepository() {
   }
   return {
     isMock: mock, genres, page, get, chapterById,
-    invalidateHome() {
-      initGeneration.value++
-      initialization.value = null
-      initRequests.invalidate(initContext())
-      cache?.invalidate(cacheKey('home', null))
-    },
     async list(query: ComicQuery = {}): Promise<Comic[]> {
       return (await page(query)).list
     },
-    home(): Promise<HomeFeed> {
+    home(fresh = false): Promise<HomeFeed> {
       return cached<HomeFeed>('home', null, async () => {
         if (mock) return {
           groups: [{ id: 'demo', title: 'Discover', modules: [
@@ -96,7 +87,7 @@ export function useComicRepository() {
         const catalog = page().then(data => ({ data }), (error: unknown) => ({ error }))
         let data: Home
         try {
-          data = await initialize()
+          data = await initialize(fresh)
         }
         catch (error) {
           if (apiCode(error) === -401 || apiCode(error) === -404) throw error
@@ -116,19 +107,19 @@ export function useComicRepository() {
           groups: mapHomeGroups(data?.init),
           community: (data?.community || []).map(item => mapComic({ ...item, id: item.comics_id ?? item.id, genres: item.genre, chapters: undefined })),
         }
-      })
+      }, fresh)
     },
-    async rank(search?: string) {
+    async rank(search?: string, fresh = false) {
       return mock
         ? filterComics(comics).slice(0, 9)
-        : cached('rank', search || '', async () => ((await api<ApiComic[]>('/api/comics/rank', { query: { comicsName: search } })).data || []).map(mapComic))
+        : cached('rank', search || '', async () => ((await api<ApiComic[]>('/api/comics/rank', { query: { comicsName: search } })).data || []).map(mapComic), fresh)
     },
-    async week(): Promise<HomeWeekDay[]> {
+    async week(fresh = false): Promise<HomeWeekDay[]> {
       if (mock) return WEEK_DAYS.map(value => ({ day: value, comics: value === 7 ? [] : comics.slice(value - 1, value + 3) }))
       return cached('week', 'all', async () => {
         const data = (await api<Record<string, ApiComic[]>>('/api/comics/week')).data
         return mapHomeWeek(data)
-      })
+      }, fresh)
     },
     async similar(id: string) {
       return mock
@@ -143,7 +134,7 @@ export function useComicRepository() {
       return chapterById(entry.id, position)
     },
     async collection(page = 1) {
-      return mapComicPage(await api<ComicPage>('/api/comics/collect/list', { query: { page, pageSize: 21 } }))
+      return mapComicPage(await api<ComicPage>('/api/comics/collect/list', { query: { page, page_size: 21 } }))
     },
   }
 }
