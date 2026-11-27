@@ -2,6 +2,10 @@ node_modules
 .nuxt
 .output
 /.output.zip
+/mandaorpro-carousel-*.tar.gz
+/mandaorpro-home-cache-*.tar.gz
+/mandaorpro-release-*.tar.gz
+/mando-web-release.zip
 /dist/
 /dist.zip
 /dist.zip.sha256
