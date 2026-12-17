@@ -61,7 +61,6 @@ export const backendRoutes: Record<string, 'GET' | 'POST'> = {
   'payment/subscription/refund/apply': 'POST',
   'payment/subscription/refund/list': 'GET',
   'user/coinRecord/list': 'GET',
-  'aiChat/characters/list': 'GET',
   'api/activity/signin/init': 'GET',
   'api/activity/signin/signin': 'POST',
 }

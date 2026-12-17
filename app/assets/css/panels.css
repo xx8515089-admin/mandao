@@ -30,6 +30,15 @@
   border-radius: 20px;
   box-shadow: 0 20px 70px #0006;
 }
+@media (min-width: 900px) {
+  .app-sheet:not(.sheet-centered) {
+    max-height: calc(100dvh - 64px);
+    margin: auto;
+    border-bottom: 1px solid var(--line);
+    border-radius: 24px;
+    box-shadow: 0 20px 70px #0006;
+  }
+}
 .sheet-centered .sheet-body {
   padding: 4px 20px 24px;
 }
@@ -230,7 +239,7 @@
 .sheet-message {
   padding: 12px 14px;
   background: var(--accent-soft);
-  border: 1px solid #ff835c30;
+  border: 1px solid #F8410530;
   border-radius: 12px;
   font-size: 11px;
   line-height: 1.8;

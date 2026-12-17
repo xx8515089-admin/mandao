@@ -5,6 +5,7 @@ const { t, localeTag } = useLocale()
 const { init: initAccount } = useAccount()
 const { initialized } = useSessionBinding()
 const accountReady = ref(initialized.value)
+usePaymentReturn(accountReady)
 if (import.meta.server) {
   await initAccount()
   accountReady.value = true
@@ -33,7 +34,7 @@ const theme = computed(() =>
   appearance.value === 'system' ? (systemDark.value ? 'dark' : 'light') : appearance.value,
 )
 useHead({ htmlAttrs: { 'data-theme': theme } })
-useHead({ htmlAttrs: { lang: localeTag }, titleTemplate: title => t(title || 'MANDO') })
+useHead({ htmlAttrs: { lang: localeTag }, titleTemplate: title => t(title || 'Discover') })
 useHead({ meta: [{ name: 'theme-color', content: computed(() => theme.value === 'dark' ? '#121315' : '#faf9f6') }] })
 if (!import.meta.dev) useHead({ link: [{ rel: 'manifest', href: '/manifest.webmanifest' }] })
 
@@ -81,22 +82,10 @@ const hasMainNav = computed(() =>
     class="site-shell app-shell"
     :class="{ 'reading-shell': isReader, 'with-navigation': hasMainNav }"
   >
-    <main
-      id="main"
-      tabindex="-1"
-    >
-      <NuxtPage
-        v-if="pageReady"
-        :keepalive="{ include: ['HomePage', 'AccountPage'] }"
-      />
-      <ApiState
-        v-else
-        pending
-      />
-    </main>
     <nav
-      v-if="hasMainNav"
+      v-if="!isReader"
       class="app-nav"
+      :class="{ 'desktop-only-nav': !hasMainNav }"
       :aria-label="t('Main navigation')"
     >
       <NuxtLink
@@ -124,6 +113,20 @@ const hasMainNav = computed(() =>
         }"
       ><AppIcon name="UserRound" /><span>{{ t('Me') }}</span></NuxtLink>
     </nav>
+    <main
+      id="main"
+      tabindex="-1"
+    >
+      <NuxtPage
+        v-if="pageReady"
+        :keepalive="{ include: ['HomePage', 'AccountPage'] }"
+      />
+      <ApiState
+        v-else
+        pending
+      />
+    </main>
+    <SiteCopyright />
   </div>
   <ClientOnly><LazySheetHost v-if="sheetHostLoaded" /></ClientOnly>
   <ClientOnly><SessionChangeNotice /></ClientOnly>

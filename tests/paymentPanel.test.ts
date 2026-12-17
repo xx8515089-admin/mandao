@@ -8,9 +8,9 @@ import ts from 'typescript'
 import * as vue from 'vue'
 import * as pricing from '../app/utils/purchase.ts'
 import * as apiHelpers from '../app/utils/api.ts'
-import { checkoutRequests, pendingOrderFromStorage, pendingOrderKey, type ActiveCheckouts, type CheckoutAttempt } from '../app/utils/checkoutAttempt.ts'
+import * as continuation from '../app/utils/paymentContinuation.ts'
+import { checkoutRequests, checkoutTabKey, pendingOrderKey, planChangeKey, type ActiveCheckouts, type CheckoutAttempt } from '../app/utils/checkoutAttempt.ts'
 import type { PaymentCreateVO, SubscriptionListVO, SubscriptionPlanChangeListVO } from '../app/types/backend.ts'
-import type { PendingOrder } from '../app/utils/paymentContinuation.ts'
 
 // Execute the real setup and event handlers with Vue reactivity and local API fixtures.
 // No browser, external API, provider SDK or payment credentials are used.
@@ -44,9 +44,9 @@ function fixture(product: Partial<pricing.CatalogProduct> = { week: 1 }, otherPr
   }
   const active: ActiveCheckouts = {}
   const requests = checkoutRequests(active, sessionStorage)
-  const pendingOrder = vue.shallowRef<PendingOrder | null>(null)
   const state = new Map<string, vue.Ref>()
   const redirects: string[] = []
+  let closeProviderWindow = () => {}
   const calls: Array<{ path: string, options: { query?: Record<string, unknown>, body?: Record<string, unknown> } }> = []
   let createOrder = async (): Promise<PaymentCreateVO> => ({ order_id: 'order-1', url: 'https://checkout.example.test/1' })
   let stripePrice = '9.990'
@@ -100,6 +100,8 @@ function fixture(product: Partial<pricing.CatalogProduct> = { week: 1 }, otherPr
         if (name === 'vue') return vue
         if (name === '~/utils/purchase') return pricing
         if (name === '~/utils/api') return apiHelpers
+        if (name === '~/utils/paymentContinuation') return continuation
+        if (name === '~/utils/checkoutAttempt') return { checkoutTabKey, pendingOrderKey, planChangeKey }
         throw new Error(`Unexpected module ${name}`)
       },
       onBeforeUnmount: () => {},
@@ -116,18 +118,25 @@ function fixture(product: Partial<pricing.CatalogProduct> = { week: 1 }, otherPr
       useRoute: () => ({ path: '/recharge', fullPath: '/recharge', params: {} }),
       usePayment: () => ({
         checkoutActive: vue.computed(() => !!active[String(user.value.id)]),
-        pendingOrder,
-        restore: () => { pendingOrder.value = pendingOrderFromStorage(sessionStorage, String(user.value.id)) },
         beginCheckout: (value: CheckoutAttempt) => requests.begin({ ...value, userId: String(user.value.id), id: `attempt-${++serial}` }),
-        finishCheckout: (attempt: CheckoutAttempt, id: string, url?: string) => {
-          const order = requests.complete(attempt, id, url)
-          if (attempt.userId === String(user.value.id)) pendingOrder.value = order
-        },
+        finishCheckout: requests.complete,
         endCheckout: requests.end,
       }),
       refreshNuxtData: async () => {},
       navigateTo: async (url: string) => { redirects.push(url) },
-      window: { location: { origin: 'https://reader.example.test', assign: (url: string) => redirects.push(url) } },
+      window: {
+        location: { origin: 'https://reader.example.test' },
+        open: () => {
+          const popup = {
+            closed: false,
+            sessionStorage: { setItem: () => {} },
+            location: { replace: (url: string) => redirects.push(url) },
+            close: () => { popup.closed = true },
+          }
+          closeProviderWindow = popup.close
+          return popup
+        },
+      },
       useApi: () => async (path: string, options: { query?: Record<string, unknown>, body?: Record<string, unknown> } = {}) => {
         calls.push({ path, options })
         const payName = options.query?.payName
@@ -159,6 +168,7 @@ function fixture(product: Partial<pricing.CatalogProduct> = { week: 1 }, otherPr
   }
   return {
     mount, scope, calls, redirects, user, revision, storage, kind,
+    closeProviderWindow: () => closeProviderWindow(),
     setSubscriptions: (value: SubscriptionListVO) => { subscriptions = value },
     setPlanChanges: (value: SubscriptionPlanChangeListVO) => { changes = value },
     setPrice: (price: string) => {
@@ -249,7 +259,7 @@ test('provider approval returns to recharge without saving a new order', async (
   await panel.checkout()
 
   assert.deepEqual(app.redirects, ['https://checkout.example.test/approve'])
-  assert.equal(app.storage.get('mando-plan-change:91'), '/recharge?type=member')
+  assert.equal([...app.storage].find(([key]) => key.startsWith(planChangeKey('91') + ':'))?.[1], '/recharge')
   assert.equal(app.storage.has(pendingOrderKey('91')), false)
   assert.equal(panel.goods.value[1]?.badge, '')
 })
@@ -273,12 +283,13 @@ test('shared panels restore an existing offer and submit its matching discount f
   assert.equal(order.options.body?.discounts, '1')
   assert.equal(order.options.body?.expectedAmount, '7.99')
   assert.equal(app.redirects[0], 'https://checkout.example.test/1')
-  assert.equal(JSON.parse(app.storage.get(pendingOrderKey('91'))!).orderId, 'order-1')
+  const attempt = new URL(String(order.options.body?.targetUrl)).searchParams.get('paymentReturn')!
+  assert.equal(JSON.parse(app.storage.get(pendingOrderKey('91', attempt))!).orderId, 'order-1')
   await second.refresh()
   assert.equal(first.discountClaimed.value, true)
 })
 
-test('in-flight clicks deduplicate and a saved order routes to status instead of creating another', async (t) => {
+test('only in-flight clicks deduplicate and each later click creates a new order', async (t) => {
   const app = fixture()
   t.after(() => app.scope.stop())
   let resolve!: (value: PaymentCreateVO) => void
@@ -294,10 +305,21 @@ test('in-flight clicks deduplicate and a saved order routes to status instead of
   assert.equal(app.calls.filter(call => call.path === '/api/payment/member').length, 1)
   resolve({ order_id: 'new-order', url: null })
   await first
+  app.setOrder(async () => ({ order_id: 'second-order', url: null }))
   await panel.checkout()
-  assert.equal(app.calls.filter(call => call.path === '/api/payment/member').length, 1)
-  assert.equal(JSON.parse(app.storage.get(pendingOrderKey('91'))!).orderId, 'new-order')
-  assert.deepEqual(app.redirects, ['/payment/result', '/payment/result'])
+  const orders = app.calls.filter(call => call.path === '/api/payment/member')
+  assert.equal(orders.length, 2)
+  assert.deepEqual(orders.map((order, index) => {
+    const target = new URL(String(order.options.body?.targetUrl))
+    const cancel = new URL(String(order.options.body?.cancelUrl))
+    const attempt = target.searchParams.get('paymentReturn')!
+    assert.equal(target.pathname, '/recharge')
+    assert.equal(cancel.pathname, '/recharge')
+    assert.equal(cancel.searchParams.get('paymentReturn'), attempt)
+    assert.equal(cancel.searchParams.get('paymentCancelled'), '1')
+    assert.equal(app.redirects[index], target.pathname + target.search)
+    return JSON.parse(app.storage.get(pendingOrderKey('91', attempt))!).orderId
+  }), ['new-order', 'second-order'])
 })
 
 test('scheduled changes without a new order handle approval URLs without starting order verification', async (t) => {
@@ -310,9 +332,31 @@ test('scheduled changes without a new order handle approval URLs without startin
   await settle()
   await panel.checkout()
   assert.equal(app.storage.has(pendingOrderKey('91')), false)
-  assert.equal(app.storage.get('mando-plan-change:91'), '1')
+  assert.equal([...app.storage].find(([key]) => key.startsWith(planChangeKey('91') + ':'))?.[1], '/recharge')
   assert.deepEqual(app.redirects, ['https://checkout.example.test/approve'])
   assert.equal(app.calls.some(call => call.path === '/payment/orderQuery'), false)
+})
+
+test('closing the payment window while an order is being created leaves checkout ready to try again', async (t) => {
+  const app = fixture()
+  t.after(() => app.scope.stop())
+  const panel = app.mount()
+  await settle()
+  void panel.ready.value
+  await settle()
+
+  app.setOrder(async () => {
+    app.closeProviderWindow()
+    return { order_id: 'closed-window-order', url: 'https://checkout.example.test/closed' }
+  })
+  await panel.checkout()
+  assert.equal(panel.message.value, '')
+  assert.deepEqual(app.redirects, [])
+
+  app.setOrder(async () => ({ order_id: 'new-order', url: 'https://checkout.example.test/new' }))
+  await panel.checkout()
+  assert.equal(app.calls.filter(call => call.path === '/api/payment/member').length, 2)
+  assert.deepEqual(app.redirects, ['https://checkout.example.test/new'])
 })
 
 test('account changes discard stale prices and prevent a late checkout response from redirecting', async (t) => {

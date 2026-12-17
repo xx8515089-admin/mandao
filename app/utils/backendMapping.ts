@@ -9,7 +9,7 @@ export function mapComicPage(result: ApiEnvelope<ComicPage>) {
 export function safeImage(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   try {
-    const url = new URL(value)
+    const url = new URL(value.startsWith('//') ? `https:${value}` : value)
     return ['http:', 'https:'].includes(url.protocol) ? url.href : undefined
   }
   catch {
@@ -41,6 +41,11 @@ export function mapChapter(value: ChapterDetail, position: number): Chapter {
     pages = JSON.parse(value.pages || '[]')
   }
   catch { throw new ApiError('Invalid chapter image data.') }
-  if (!Array.isArray(pages) || pages.some(page => !safeImage(page))) throw new ApiError('Invalid chapter image data.')
-  return { id: String(value.id), number: position, title: value.title || '', pages, demo: false }
+  if (!Array.isArray(pages)) throw new ApiError('Invalid chapter image data.')
+  const images = pages.map((page) => {
+    const url = safeImage(page)
+    if (!url) throw new ApiError('Invalid chapter image data.')
+    return url
+  })
+  return { id: String(value.id), number: position, title: value.title || '', pages: images, demo: false }
 }

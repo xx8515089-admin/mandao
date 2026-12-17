@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const { t } = useLocale()
-defineProps<{ compact?: boolean }>()
+defineProps<{ compact?: boolean, homeLogo?: boolean }>()
 </script>
 
 <template>
@@ -8,21 +8,34 @@ defineProps<{ compact?: boolean }>()
     to="/"
     class="brand"
     :class="{ 'brand-compact': compact }"
-    :aria-label="t('MANDO home')"
+    :aria-label="t('ManDao home')"
   >
-    <img
-      class="brand-mark"
-      src="/favicon.svg"
-      width="38"
-      height="38"
-      :alt="t('')"
-    >
     <span
-      class="brand-wordmark"
-      aria-hidden="true"
+      v-if="homeLogo"
+      class="brand-home-logo"
     >
-      <span class="brand-name">{{ t('MANDO') }}</span>
+      <img
+        src="/images/home-logo.png"
+        width="1156"
+        height="332"
+        alt=""
+      >
     </span>
+    <template v-else>
+      <img
+        class="brand-mark"
+        src="/favicon.svg"
+        width="38"
+        height="38"
+        alt=""
+      >
+      <span
+        class="brand-wordmark"
+        aria-hidden="true"
+      >
+        <span class="brand-name">{{ t('ManDao') }}</span>
+      </span>
+    </template>
   </NuxtLink>
 </template>
 
@@ -33,6 +46,22 @@ defineProps<{ compact?: boolean }>()
   gap: 10px;
   flex-shrink: 0;
   border-radius: 7px;
+}
+.brand-home-logo {
+  position: relative;
+  display: block;
+  height: 38px;
+  aspect-ratio: 826 / 180;
+  overflow: hidden;
+}
+.brand-home-logo img {
+  /* Hide the transparent margins of the supplied artwork. */
+  position: absolute;
+  top: calc(-100% * 76 / 180);
+  left: calc(-100% * 80 / 826);
+  width: calc(100% * 1156 / 826);
+  max-width: none;
+  height: auto;
 }
 .brand-mark {
   display: block;
@@ -73,6 +102,9 @@ defineProps<{ compact?: boolean }>()
   letter-spacing: -0.6px;
 }
 @media (max-width: 740px) {
+  .brand-home-logo {
+    height: 34px;
+  }
   .brand-mark {
     width: 34px;
     height: 34px;

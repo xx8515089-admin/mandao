@@ -1,10 +1,11 @@
 import { ApiError, checkEnvelope, type ApiEnvelope } from '~/utils/api'
+import { isVisitDetail } from '~~/shared/guestVisit'
 
 export function useApi(scope: 'backend' | 'auth' = 'backend') {
   const config = useRuntimeConfig()
   const request = useRequestFetch()
   const { locale } = useLocale()
-  const { $entry, $nsfwEnabled } = useNuxtApp()
+  const { $entry, $nsfwEnabled, $guestUuid } = useNuxtApp()
   const binding = useSessionBinding()
   const { user: account, revision, sessionKey } = binding
   return async <T>(path: string, options: { method?: 'GET' | 'POST', query?: Record<string, unknown>, body?: Record<string, unknown> } = {}) => {
@@ -18,7 +19,10 @@ export function useApi(scope: 'backend' | 'auth' = 'backend') {
     try {
       result = await request<ApiEnvelope<T>>(`${scope === 'auth' ? '/api/auth' : config.public.apiBase}${path}`, {
         ...options,
-        headers: requestKey && !login ? { 'X-Mando-Session': requestKey } : undefined,
+        headers: {
+          ...(requestKey && !login ? { 'X-Mando-Session': requestKey } : {}),
+          ...(login || isVisitDetail(path) ? { 'X-UUID': $guestUuid() } : {}),
+        },
         query: {
           ...options.query, comics_language: locale.value === 'pt-BR' ? 'pt' : locale.value,
           mandoChannel: $entry.effectiveChannel.value || undefined, mandoContentMode: $nsfwEnabled.value ? '1' : '0',

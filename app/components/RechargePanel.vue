@@ -72,7 +72,7 @@ async function switchTab(event: KeyboardEvent) {
         :class="{ 'is-coins': kind === 'coin' }"
       >
         <div class="recharge-intro-copy">
-          <span class="recharge-eyebrow">{{ kind === 'member' ? 'MANDO PLUS' : 'MANDO COINS' }}</span>
+          <span class="recharge-eyebrow">{{ kind === 'member' ? 'ManDao PLUS' : 'ManDao COINS' }}</span>
           <h2>{{ t(kind === 'member' ? 'Your stories. Fewer limits.' : 'More chapters. More possibilities.') }}</h2>
           <p>{{ t(kind === 'member' ? 'Choose a plan' : 'Choose a pack') }}</p>
         </div>

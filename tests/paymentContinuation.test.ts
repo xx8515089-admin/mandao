@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiError } from '../app/utils/api.ts'
-import { chapterConfirmationRequired, continuePaidChapter, paymentChapter, paymentOrderStatus, paymentReturnPath, restorePendingOrder, singleChapterQuote, type PendingOrder } from '../app/utils/paymentContinuation.ts'
+import { chapterConfirmationRequired, continuePaidChapter, paymentCallbackPath, paymentChapter, paymentOrderStatus, paymentReturnPath, restorePendingOrder, singleChapterQuote, type PendingOrder } from '../app/utils/paymentContinuation.ts'
 
 const chapter = { comicId: '10', chapterId: '102', position: 2 }
 const base: PendingOrder = { orderId: 'order-1', userId: '91', kind: 'coin', chapter, returnTo: '/comic/10' }
@@ -111,9 +111,11 @@ test('only documented system order states are accepted as payment results', () =
   for (const value of [null, {}, { status: '1' }, { status: true }, { status: 2 }]) assert.throws(() => paymentOrderStatus(value), /Invalid service response/)
 })
 
-test('subscription checkout returns to account management without accepting arbitrary URLs', () => {
+test('payment callbacks preserve the page, campaign and chapter position and drop sheet state', () => {
   assert.equal(paymentReturnPath('/account/subscription'), '/account/subscription')
   assert.equal(paymentReturnPath('/recharge?type=member'), '/recharge?type=member')
   assert.equal(restorePendingOrder({ ...base, returnTo: '/account/subscription' }, '91')?.returnTo, '/account/subscription')
-  for (const value of ['https://example.com', '//example.com', '/account/subscription?next=external', '/read/10/0', '/read/10/../1']) assert.equal(paymentReturnPath(value), '/bookshelf')
+  assert.equal(paymentReturnPath('/?channelId=campaign&comics=1&sheet=premium'), '/?channelId=campaign&comics=1')
+  assert.equal(paymentCallbackPath('/read/10/2?scrollTop=300&sheet=unlock.premium#main', 'attempt-1', true), '/read/10/2?scrollTop=300&paymentReturn=attempt-1&paymentCancelled=1#main')
+  for (const value of ['https://example.com', '//example.com', '/\\example.com', '/%2fexample.com', '/payment/result', '/read/10/0', '/read/10/../1']) assert.equal(paymentReturnPath(value), '/bookshelf')
 })

@@ -1,6 +1,6 @@
 import type { UserInfo } from '~/types/backend'
 import { validateAuthPassword } from '~/utils/emailAuth'
-import { ApiError } from '~/utils/api'
+import { ApiError, apiCode } from '~/utils/api'
 import { loginFields } from '~~/shared/entryAttribution'
 
 interface Session { authenticated: boolean, sessionKey: string | null }
@@ -18,7 +18,9 @@ export function useAccount() {
   async function refresh() {
     const previous = user.value
     const info = (await api<UserInfo>('/api/user/info')).data
+    if (info?.id == null) throw new ApiError('Account unavailable.')
     user.value = info
+    binding.syncProfile()
     accountError.value = ''
     // Payment success can change entitlements without changing the cookie.
     // Other tabs must re-evaluate their account before another paid action.
@@ -36,15 +38,20 @@ export function useAccount() {
       if (binding.checkSignal() || version !== revision.value) return
       if (session.authenticated && session.sessionKey) {
         sessionKey.value = session.sessionKey
+        binding.syncProfile()
         await refresh()
       }
       else {
         user.value = null
         sessionKey.value = null
+        binding.syncProfile()
       }
     }
     catch (error) {
-      if (version === revision.value) accountError.value = error instanceof Error ? error.message : 'Account unavailable.'
+      if (version !== revision.value) return
+      const message = error instanceof Error ? error.message : 'Account unavailable.'
+      if (apiCode(error) === -401) binding.invalidate(message)
+      else accountError.value = message
     }
   }
   function sessionChanged(): never {
@@ -63,7 +70,7 @@ export function useAccount() {
       ? navigator.locks.request('mando-auth-session', run)
       : run()
   }
-  function acceptLogin(data: Login) {
+  async function acceptLogin(data: Login) {
     if (!data?.info || !data.sessionKey) throw new Error('Sign in failed. Please try again.')
     user.value = data.info
     sessionKey.value = data.sessionKey
@@ -74,18 +81,29 @@ export function useAccount() {
     $entry.acceptLoginChannel(data.info.channelId)
     revision.value++
     binding.publish()
+    const version = revision.value
+    binding.syncProfile()
+    try {
+      await refresh()
+      $entry.acceptLoginChannel(user.value?.channelId)
+    }
+    catch (error) {
+      if (revision.value !== version || sessionKey.value !== data.sessionKey) throw error
+      // A temporary profile failure should not submit the login request again.
+      accountError.value = error instanceof Error ? error.message : 'Account unavailable.'
+    }
   }
   async function login(email: string, password: string, fields = loginFields($entry.currentAttribution())) {
     validateAuthPassword(password)
     return authAction(async () => {
       const result = await api<Login>('/api/user/register', { method: 'POST', body: { type: 'email', accountId: email.trim(), email: email.trim(), password, ...fields } })
-      acceptLogin(result.data)
+      await acceptLogin(result.data)
     })
   }
   async function loginGoogle(accessToken: string, nonce: string, fields = loginFields($entry.currentAttribution())) {
     return authAction(async () => {
       const result = await authApi<Login>('/google', { method: 'POST', body: { accessToken, nonce, ...fields } })
-      acceptLogin(result.data)
+      await acceptLogin(result.data)
     })
   }
   function clearAccount() {
@@ -128,5 +146,5 @@ export function useAccount() {
     if (user.value) user.value = { ...user.value, balance: data.balance }
     return data.balance
   }
-  return { user, loggedIn, isMember, accountError, revision, init, refresh, login, loginGoogle, logout, deleteAccount, balance }
+  return { user, profilePreview: binding.profilePreview, loggedIn, isMember, accountError, revision, init, refresh, login, loginGoogle, logout, deleteAccount, balance }
 }

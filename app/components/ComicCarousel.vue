@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Comic } from '~/types/comic'
 
-const props = defineProps<{ comics: readonly Comic[] }>()
+const props = defineProps<{ comics: readonly Comic[], priority?: boolean }>()
 const { t } = useLocale()
 const { sheet } = useSheet()
 const container = ref<HTMLElement>()
@@ -115,6 +115,7 @@ onDeactivated(() => {
         :cover="hero.cover"
         :title="hero.title"
         :url="hero.bannerUrl || hero.coverUrl"
+        :priority="priority && current === 0"
       />
       <div class="hero-caption">
         <span class="status-pill">{{ t(hero.status === 'Completed' ? 'End' : 'Up') }}</span>

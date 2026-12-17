@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const { t } = useLocale()
-useSeoMeta({ title: 'About MANDO' })
+useSeoMeta({ title: 'About' })
 </script>
 
 <template>
@@ -8,7 +8,7 @@ useSeoMeta({ title: 'About MANDO' })
     <h1>{{ t('Built for your next great read.') }}</h1>
     <p>{{ t('Discover comics, keep a library, and continue from your last chapter.') }}</p>
     <div class="about-note">
-      <h2>{{ t('About MANDO') }}</h2>
+      <h2>{{ t('About ManDao') }}</h2>
       <p>
         {{
           t(

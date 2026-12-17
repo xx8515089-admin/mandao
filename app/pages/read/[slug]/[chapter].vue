@@ -191,7 +191,7 @@ watch([access, canUnlockChapter, automaticUnlock, confirmationRequired, loggedIn
     void openSheet('unlock', { chapter: number.value! })
   }
 }, { immediate: true })
-useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value} · MANDO` })
+useSeoMeta({ title: () => `${comic.value?.title} Ch. ${number.value}` })
 </script>
 
 <template>

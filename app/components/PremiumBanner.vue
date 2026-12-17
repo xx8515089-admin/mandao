@@ -12,7 +12,7 @@ const { openSheet } = useSheet()
       name="Crown"
       :size="27"
     /></span>
-    <span class="premium-copy"><span class="premium-eyebrow">MANDO PLUS</span><strong>{{ t('Your stories. Fewer limits.') }}</strong><small>{{ t('Premium membership') }}</small></span>
+    <span class="premium-copy"><span class="premium-eyebrow">ManDao PLUS</span><strong>{{ t('Your stories. Fewer limits.') }}</strong><small>{{ t('Premium membership') }}</small></span>
     <AppIcon
       name="ArrowRight"
       :size="19"

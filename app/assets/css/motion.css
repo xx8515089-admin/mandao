@@ -99,8 +99,7 @@
 .setting-switch > span {
   transition: transform var(--motion-normal) var(--ease-out);
 }
-.section-tabs button::after,
-.home-tabs button::after {
+.section-tabs button::after {
   transition:
     transform var(--motion-normal) var(--ease-out),
     opacity var(--motion-fast) ease;
@@ -180,6 +179,14 @@
 }
 .app-sheet[open].sheet-centered.is-closing {
   animation: dialog-out 180ms ease both;
+}
+@media (min-width: 900px) {
+  .app-sheet[open]:not(.sheet-centered) {
+    animation: dialog-in var(--motion-normal) var(--ease-out) both;
+  }
+  .app-sheet[open]:not(.sheet-centered).is-closing {
+    animation: dialog-out 180ms ease both;
+  }
 }
 .sheet-body {
   animation: content-in 180ms var(--ease-out);

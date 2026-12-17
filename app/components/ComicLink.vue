@@ -8,6 +8,7 @@ const { remember } = useComicPreview()
 <template>
   <NuxtLink
     :to="`/comic/${comic.id}`"
+    prefetch-on="interaction"
     @click="remember(comic)"
   >
     <slot />

@@ -16,29 +16,32 @@ function retry() {
 </script>
 
 <template>
-  <div class="error-page">
-    <img
-      src="/favicon.svg"
-      width="54"
-      height="54"
-      :alt="t('MANDO')"
-    ><span>{{
-      t(error.statusCode)
-    }}</span>
-    <h1>{{ t(error.statusCode === 404 ? 'Page not found' : 'Something went wrong') }}</h1>
-    <p>{{ t(message) }}</p>
-    <button
-      v-if="error.statusCode !== 404"
-      class="button outline"
-      @click="retry"
-    >
-      {{ t('Try again') }}
-    </button>
-    <button
-      class="button primary"
-      @click="clearError({ redirect: '/' })"
-    >
-      {{ t('Back to home') }}
-    </button>
+  <div class="app-shell">
+    <div class="error-page">
+      <img
+        src="/favicon.svg"
+        width="54"
+        height="54"
+        :alt="t('ManDao')"
+      ><span>{{
+        t(error.statusCode)
+      }}</span>
+      <h1>{{ t(error.statusCode === 404 ? 'Page not found' : 'Something went wrong') }}</h1>
+      <p>{{ t(message) }}</p>
+      <button
+        v-if="error.statusCode !== 404"
+        class="button outline"
+        @click="retry"
+      >
+        {{ t('Try again') }}
+      </button>
+      <button
+        class="button primary"
+        @click="clearError({ redirect: '/' })"
+      >
+        {{ t('Back to home') }}
+      </button>
+    </div>
+    <SiteCopyright />
   </div>
 </template>

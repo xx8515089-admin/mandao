@@ -2,15 +2,15 @@
 import type { ConfigPayWay, PaymentCreateVO, SubscriptionListVO, SubscriptionPlanChangeListVO, SubscriptionPriceVO } from '~/types/backend'
 import { apiCode, apiMessage } from '~/utils/api'
 import { webPaymentWays, catalogProducts, checkoutUrl, firstSubscriptionOfferKey, memberExpectedAmount, paymentCreation, planRenewalPrice, purchasePricing, subscriptionProducts, type FirstSubscriptionOffers, type PaymentCatalog, type PurchaseGoods } from '~/utils/purchase'
-import type { PaymentChapter } from '~/utils/paymentContinuation'
-import type { CheckoutAttempt } from '~/utils/checkoutAttempt'
+import { paymentCallbackPath, type PaymentChapter } from '~/utils/paymentContinuation'
+import { checkoutTabKey, pendingOrderKey, planChangeKey, type CheckoutAttempt } from '~/utils/checkoutAttempt'
 
 const props = defineProps<{ kind: 'coin' | 'member', sticky?: boolean, resumeChapter?: PaymentChapter }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const { t, date, money, locale, localeTag } = useLocale()
 const { user, loggedIn, revision } = useAccount()
 const { openSheet } = useSheet()
-const { checkoutActive: submitting, pendingOrder, restore, beginCheckout, finishCheckout, endCheckout } = usePayment()
+const { checkoutActive: submitting, beginCheckout, finishCheckout, endCheckout } = usePayment()
 const { confirmationRequired, checkSignal } = useSessionBinding()
 const api = useApi()
 const route = useRoute()
@@ -35,10 +35,7 @@ function restoreOffer() {
   }
   catch { /* Use application state if storage is unavailable. */ }
 }
-onMounted(() => {
-  restore()
-  restoreOffer()
-})
+onMounted(restoreOffer)
 watch(offerKey, restoreOffer)
 const catalogKey = computed(() => `payment-goods:${JSON.stringify([user.value?.id, revision.value, locale.value])}`)
 const waysKey = computed(() => `payment-ways:${JSON.stringify([user.value?.id, revision.value, locale.value])}`)
@@ -207,7 +204,7 @@ onBeforeUnmount(() => {
 })
 function clearRejectedOffer() {
   const key = offerKey.value
-  if (checkSignal() || !key || rejectedOffer.value !== key || submitting.value || pendingOrder.value) return
+  if (checkSignal() || !key || rejectedOffer.value !== key || submitting.value) return
   offers.value[key] = { claimed: false, claiming: false, version: (offer.value?.version ?? 0) + 1 }
   rejectedOffer.value = ''
   message.value = ''
@@ -222,10 +219,6 @@ async function checkout() {
     openSheet('login')
     return
   }
-  if (pendingOrder.value) {
-    await navigateTo('/payment/result')
-    return
-  }
   if (!ready.value || !product.value) return
   const target = product.value
   const planChange = change.value
@@ -233,6 +226,21 @@ async function checkout() {
   rejectedOffer.value = ''
   confirmationRequired.value = false
   message.value = ''
+  const paymentWindow = window.open('about:blank', '_blank')
+  if (!paymentWindow) {
+    message.value = 'Allow pop-ups to open the payment page.'
+    return
+  }
+  paymentWindow.opener = null
+  let handedOff = false
+  function openProvider(url: string, attempt: CheckoutAttempt, storageKey: string) {
+    const record = sessionStorage.getItem(storageKey)
+    if (paymentWindow!.closed || !record) return
+    paymentWindow!.sessionStorage.setItem(storageKey, record)
+    paymentWindow!.sessionStorage.setItem(checkoutTabKey, attempt.id)
+    paymentWindow!.location.replace(url)
+    handedOff = true
+  }
   let attempt: CheckoutAttempt | undefined
   const owner = String(user.value?.id)
   const accountRevision = revision.value
@@ -240,12 +248,13 @@ async function checkout() {
   const current = () => !disposed && String(user.value?.id) === owner && revision.value === accountRevision && route.fullPath === from
   try {
     // Capture the current selection and deduplicate only the request already in flight.
-    const returnTo = route.path === '/recharge' && props.kind === 'member' ? '/recharge?type=member' : route.path
-    attempt = beginCheckout({ kind: props.kind, productId: target.id!, payName: planChange?.payName ?? payName.value, returnTo, chapter: props.resumeChapter })
+    attempt = beginCheckout({ kind: props.kind, productId: target.id!, payName: planChange?.payName ?? payName.value, returnTo: from, chapter: props.resumeChapter })
+    const callback = paymentCallbackPath(attempt.returnTo, attempt.id)
     const comicsId = attempt.chapter?.comicId || (route.params.slug ? String(route.params.slug) : undefined)
     const response = (await api<PaymentCreateVO>(`/api/payment/${attempt.kind}`, { method: 'POST', body: {
       payName: attempt.payName, [attempt.kind === 'coin' ? 'coinId' : 'memberId']: attempt.productId,
-      targetUrl: `${window.location.origin}/payment/result`, cancelUrl: `${window.location.origin}/payment/result?cancelled=1`,
+      targetUrl: window.location.origin + callback,
+      cancelUrl: window.location.origin + paymentCallbackPath(attempt.returnTo, attempt.id, true),
       comicsId,
       ...(attempt.kind === 'member' && !planChange ? { expectedAmount: target.expectedAmount, ...(useOffer ? { discounts: '1' } : {}) } : {}),
     } })).data
@@ -255,8 +264,9 @@ async function checkout() {
       if (!current()) return
       const url = checkoutUrl(data.url)
       if (url && (!planChange || data.plan_change_status === 1)) {
-        sessionStorage.setItem(`mando-plan-change:${owner}`, planChange ? '/recharge?type=member' : '1')
-        window.location.assign(url)
+        const key = planChangeKey(owner, attempt.id)
+        sessionStorage.setItem(key, attempt.returnTo)
+        openProvider(url, attempt, key)
       }
       else if (planChange && data.plan_change_status === 1) {
         throw new Error('Invalid service response.')
@@ -282,21 +292,22 @@ async function checkout() {
     // A request from a closed Sheet/page may save recovery data, but cannot hijack navigation.
     if (!current()) return
     if (!url) {
-      await navigateTo('/payment/result')
+      await navigateTo(callback, { replace: true })
       return
     }
-    window.location.assign(url)
+    openProvider(url, attempt, pendingOrderKey(owner, attempt.id))
   }
   catch (cause) {
     if (current()) {
       message.value = apiMessage(cause)
-      if (attempt?.kind === 'member' && apiCode(cause) === -1 && !pendingOrder.value) {
+      if (attempt?.kind === 'member' && apiCode(cause) === -1) {
         if (useOffer) rejectedOffer.value = offerKey.value
         await (planChange ? refreshSubscription() : refreshQuote())
       }
     }
   }
   finally {
+    if (!handedOff) paymentWindow.close()
     try {
       if (attempt) endCheckout(attempt)
     }
@@ -534,11 +545,11 @@ async function checkout() {
         </p>
       </section>
       <ApiState
-        v-if="!change && product && payName && !pendingOrder && !quoteLoading"
+        v-if="!change && product && payName && !quoteLoading"
         :error="quoteError"
         @retry="refreshQuote()"
       />
-      <p v-if="!change && product && payName && !pendingOrder && quoteStatus === 'success' && !ready">
+      <p v-if="!change && product && payName && quoteStatus === 'success' && !ready">
         {{ t('A price is unavailable for this payment method.') }}
       </p>
       <p v-if="change && product?.selectable && !product.renewal">
@@ -550,34 +561,59 @@ async function checkout() {
           {{ t('Try again') }}
         </button>
       </p>
-      <aside
+      <section
         v-if="product"
-        class="purchase-notes"
+        class="purchase-billing"
+        :aria-labelledby="`${inputGroup}-billing`"
       >
-        <div class="purchase-notes-title">
-          <AppIcon
-            name="Receipt"
-            :size="16"
-          /><h2>{{ t('Before you pay') }}</h2>
+        <div>
+          <h2 :id="`${inputGroup}-billing`">
+            Subscription and Billing Overview
+          </h2>
+          <p>ManDao offers VIP Membership with recurring billing. By subscribing, you authorize automatic renewal on the selected billing schedule unless auto-renewal is turned off in advance.</p>
         </div>
-        <p v-if="kind === 'coin'">
-          {{ t('Your selected pack includes the Coins and bonus shown above.') }}
-        </p>
-        <p v-else-if="change && product.selectable">
-          {{ t('Effective next billing period') }} · {{ t('No charge today') }}
-        </p>
-        <nav :aria-label="t('Legal')">
-          <NuxtLink
-            to="/account/terms"
-          >{{ t('Terms of Service') }}<AppIcon
-            name="ArrowRight"
-            :size="12"
-          /></NuxtLink>
-          <NuxtLink
-            to="/account/privacy"
-          >{{ t('Privacy Policy') }}</NuxtLink>
-        </nav>
-      </aside>
+        <div>
+          <h3>Cancellation Timing</h3>
+          <p>To prevent renewal charges, auto-renewal must be canceled at least 24 hours before the next billing date. Cancellation only stops future renewals; existing VIP privileges remain available until the current term expires.</p>
+        </div>
+        <div>
+          <h3>VIP Access Rights</h3>
+          <p>
+            VIP Membership grants access to eligible premium manga content within the platform. Activation of VIP service is subject to acceptance of the
+            <NuxtLink to="/account/terms">Terms of Use</NuxtLink>
+            and
+            <NuxtLink to="/account/privacy">Privacy Policy</NuxtLink>.
+          </p>
+        </div>
+        <div>
+          <h3>Promotional Offer Limitations</h3>
+          <p>Promotional benefits tied to first-time purchases are valid only for the first qualifying payment within the initial month and are not applicable to renewal transactions. Promotions do not transfer to later billing cycles.</p>
+        </div>
+        <div>
+          <h3>Coin Purchase Terms</h3>
+          <p>Digital coins may be purchased for content access. Following a successful transaction, coins are generally credited immediately and become available for use without delay. Users are responsible for reviewing and confirming the payment amount and intended use before completing the purchase.</p>
+        </div>
+        <div>
+          <h3>Non-Refundable Coin Purchases</h3>
+          <p>Except where required by law or where a confirmed technical fault occurs, digital coin top-ups are treated as final and non-refundable once credited.</p>
+        </div>
+        <div>
+          <h3>Refund Requests for VIP Purchases</h3>
+          <p>VIP subscription payments may be considered for refund requests within 14 days of purchase. Refund eligibility may be voided if VIP-exclusive content has been accessed during that period.</p>
+        </div>
+        <div>
+          <h3>Payment Failure Handling</h3>
+          <p>Renewal failures may result from invalid payment credentials, insufficient balance, or updated billing details. Users should maintain valid payment information to avoid interruption of service. If a transaction error or recharge abnormality occurs due to a system issue, support should be contacted promptly.</p>
+        </div>
+        <div>
+          <h3>Enduring Subscription Clause</h3>
+          <p>“Enduring Subscription” refers to continued subscription access under the platform’s current operational framework. The platform reserves all rights to define, revise, limit, suspend, or discontinue related rules and services as needed.</p>
+        </div>
+        <div>
+          <h3>Account Plan Controls</h3>
+          <p>Users may access subscription management tools in their account interface to review plan status, modify options, or cancel recurring billing.</p>
+        </div>
+      </section>
     </template>
     <p
       v-if="message"
@@ -589,23 +625,23 @@ async function checkout() {
     <button
       v-if="kind === 'member' && discountClaimed && rejectedOffer === offerKey"
       class="button outline"
-      :disabled="submitting || !!pendingOrder"
+      :disabled="submitting"
       @click="clearRejectedOffer"
     >
       {{ t('Refresh price without the first subscription offer') }}
     </button>
     <div
-      v-if="pendingOrder || (!panelError && (plansLoading || product))"
+      v-if="!panelError && (plansLoading || product)"
       class="purchase-checkout"
       :class="{ 'is-sticky': sticky }"
     >
       <button
         class="purchase-pay"
-        :disabled="submitting || (!pendingOrder && !ready)"
+        :disabled="submitting || !ready"
         @click="checkout"
       >
-        <span>{{ t(pendingOrder ? 'Check payment status' : change ? 'Change plan' : loggedIn ? 'Pay now' : 'Sign in to continue') }}</span>
-        <small v-if="kind === 'member' && !pendingOrder">{{ t('Cancel Anytime') }}</small>
+        <span>{{ t(change ? 'Change plan' : loggedIn ? 'Pay now' : 'Sign in to continue') }}</span>
+        <small v-if="kind === 'member'">{{ t('Cancel Anytime') }}</small>
       </button>
     </div>
   </div>
@@ -636,19 +672,17 @@ fieldset:disabled label { cursor: wait; }
 .purchase-coin-label { font-size: 10px; color: var(--muted); }
 .purchase-methods { margin-top: 28px; }
 .purchase-methods h2 { font-size: 15px; font-weight: 600; }
-.purchase-notes h2 { font-size: 13px; font-weight: 600; }
 .purchase-ways { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 8px; gap: 14px; }
 .purchase-way { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 54px; padding: 8px 10px; border: 1px solid transparent; border-radius: 999px; background: var(--raised); cursor: pointer; }
 .purchase-way.is-selected { border-color: var(--orange); background: color-mix(in srgb, var(--orange) 12%, var(--paper)); }
 .purchase-way > img { width: 144px; max-width: 100%; height: 32px; object-fit: contain; }
 .purchase-way > svg { color: var(--muted); flex-shrink: 0; }
 .purchase-unavailable { color: var(--muted); font-size: 12px; margin-top: 12px; }
-.purchase-notes { margin-top: 25px; padding: 17px; border-radius: 16px; background: var(--surface); }
-.purchase-notes-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.purchase-notes-title svg { color: var(--muted); }
-.purchase-notes p { font-size: 11px; color: var(--muted); line-height: 1.8; }
-.purchase-notes nav { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 13px; }
-.purchase-notes a { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; text-decoration: underline; text-underline-offset: 3px; }
+.purchase-billing { display: grid; gap: 18px; margin-top: 25px; padding-top: 18px; border-top: 1px solid var(--line); }
+.purchase-billing h2 { font-size: 15px; font-weight: 600; }
+.purchase-billing h3 { font-size: 13px; font-weight: 600; }
+.purchase-billing p { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.75; }
+.purchase-billing a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .purchase-message { margin-top: 18px; font-size: 12px; color: var(--orange); }
 .purchase-checkout { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .purchase-pay { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; padding: 8px 16px; border-radius: 999px; background: var(--orange); color: var(--accent-ink); font-size: 15px; font-weight: 600; line-height: 1.3; text-align: center; }

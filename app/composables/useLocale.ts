@@ -1,5 +1,5 @@
 import { isLocale, localeTags, type Locale } from '~/locales/messages'
-import { translate } from '~/utils/translate'
+import { englishCatalog, loadCatalog, translate } from '~/utils/translate'
 
 export function createAppLocale() {
   const saved = useCookie<string>('mando-language', {
@@ -11,12 +11,28 @@ export function createAppLocale() {
     isLocale(saved.value) ? saved.value : 'en',
   )
   const localeTag = computed(() => localeTags[locale.value])
-  function setLocale(value: string) {
-    if (!isLocale(value)) return
-    locale.value = value
-    saved.value = value
+  let catalog = englishCatalog
+  let selection = 0
+  async function prepare() {
+    if (locale.value !== 'en') catalog = await loadCatalog(locale.value)
   }
-  const t = (value: unknown): string => translate(locale.value, value)
+  async function setLocale(value: string) {
+    if (!isLocale(value)) return false
+    const request = ++selection
+    if (locale.value === value) return true
+    try {
+      const nextCatalog = await loadCatalog(value)
+      if (request !== selection) return false
+      catalog = nextCatalog
+      locale.value = value
+      saved.value = value
+      return true
+    }
+    catch {
+      return false
+    }
+  }
+  const t = (value: unknown): string => translate(locale.value, catalog, value)
   const date = (
     value: string,
     options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' },
@@ -34,7 +50,7 @@ export function createAppLocale() {
       notation: 'compact',
       maximumFractionDigits: 1,
     }).format(value)
-  return { locale, localeTag, setLocale, t, date, money, number }
+  return { locale, localeTag, prepare, setLocale, t, date, money, number }
 }
 
 export function useLocale() {

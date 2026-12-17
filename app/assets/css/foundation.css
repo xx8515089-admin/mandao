@@ -3,15 +3,17 @@
   font-family: 'Poppins', system-ui, sans-serif;
   font-synthesis: none;
   --app-width: 500px;
+  --bottom-nav-height: 68px;
+  --bottom-nav-offset: max(12px, env(safe-area-inset-bottom));
   --paper: #121315;
   --surface: #1b1d20;
   --raised: #24262a;
   --ink: #f3f1ed;
   --muted: #95979c;
   --line: #2b2d31;
-  --orange: #ff835c;
+  --orange: #F84105;
   --accent-ink: #21100a;
-  --accent-soft: #ff835c14;
+  --accent-soft: #F8410514;
   --radius: 16px;
   background: #08090b;
   color: var(--ink);
@@ -123,7 +125,7 @@ select:focus-visible {
   }
 }
 ::selection {
-  background: #ff835c55;
+  background: #F8410555;
 }
 .sr-only {
   position: absolute;
@@ -150,6 +152,8 @@ select:focus-visible {
   outline: none;
 }
 .app-shell {
+  display: flex;
+  flex-direction: column;
   width: min(100%, var(--app-width));
   min-height: 100dvh;
   margin-inline: auto;
@@ -157,6 +161,22 @@ select:focus-visible {
 }
 .with-navigation {
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+.site-copyright {
+  margin-top: auto;
+  padding: 16px 20px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.reading-shell,
+.app-shell:has(#main .purchase-checkout.is-sticky) {
+  padding-bottom: calc(100px + env(safe-area-inset-bottom));
+}
+@media (max-width: 899px) {
+  .with-navigation:has(.home-tabs) {
+    padding-bottom: calc(var(--bottom-nav-offset) + var(--bottom-nav-height) + 64px);
+  }
 }
 .page-container {
   width: calc(100% - 40px);
@@ -249,14 +269,14 @@ select:focus-visible {
 .app-nav {
   position: fixed;
   z-index: 40;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  bottom: var(--bottom-nav-offset);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 6px;
   width: min(calc(100% - 32px), 468px);
-  height: 68px;
+  height: var(--bottom-nav-height);
   padding: 7px;
   border: 1px solid var(--line);
   border-radius: 20px;
@@ -283,6 +303,61 @@ select:focus-visible {
 .app-nav > a.active svg {
   stroke-width: 2;
 }
+.app-nav.desktop-only-nav {
+  display: none;
+}
+@media (max-width: 899px) {
+  .app-nav {
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    backdrop-filter: blur(18px) saturate(145%);
+  }
+}
+@media (min-width: 900px) {
+  .app-shell {
+    --app-width: 1200px;
+  }
+  .app-shell.reading-shell {
+    --app-width: 760px;
+  }
+  .reading-shell:has(.reader-wide) {
+    --app-width: 1000px;
+  }
+  .page-container {
+    width: calc(100% - 64px);
+  }
+  .with-navigation {
+    padding-bottom: 0;
+  }
+  .app-shell > .app-nav {
+    position: sticky;
+    inset: 0 auto auto;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    height: 64px;
+    transform: none;
+    gap: 8px;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    background: var(--paper);
+    box-shadow: none;
+  }
+  .app-shell > .app-nav::before {
+    display: none;
+  }
+  .app-shell > .app-nav > a {
+    flex: 0 1 148px;
+    flex-direction: row;
+    gap: 8px;
+    height: 44px;
+    font-size: 13px;
+  }
+  .app-shell > .app-nav > a:is(:hover, .active) {
+    background: var(--accent-soft);
+    color: var(--orange);
+  }
+}
 .section-heading {
   display: flex;
   justify-content: space-between;
@@ -301,38 +376,24 @@ select:focus-visible {
   color: var(--muted);
   margin-left: 8px;
 }
-.section-tabs,
-.home-tabs {
+.section-tabs {
   display: flex;
   align-items: center;
   gap: 26px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 22px;
 }
-.home-tabs {
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.home-tabs::-webkit-scrollbar {
-  display: none;
-}
-.home-tabs button {
-  flex-shrink: 0;
-}
-.section-tabs button,
-.home-tabs button {
+.section-tabs button {
   position: relative;
   padding: 12px 0;
   color: var(--muted);
   font-size: 13px;
   white-space: nowrap;
 }
-.section-tabs .active,
-.home-tabs .active {
+.section-tabs .active {
   color: var(--ink);
 }
-.section-tabs button::after,
-.home-tabs button::after {
+.section-tabs button::after {
   content: '';
   position: absolute;
   bottom: -1px;
@@ -345,13 +406,9 @@ select:focus-visible {
   transform: scaleX(0.35);
   transform-origin: left;
 }
-.section-tabs .active::after,
-.home-tabs .active::after {
+.section-tabs .active::after {
   opacity: 1;
   transform: scaleX(1);
-}
-.home-tabs button::after {
-  bottom: 0;
 }
 .section-tabs button > span {
   font-size: 10px;
@@ -508,8 +565,7 @@ select:focus-visible {
   .page-container {
     width: calc(100% - 32px);
   }
-  .section-tabs,
-  .home-tabs {
+  .section-tabs {
     gap: 20px;
   }
 }

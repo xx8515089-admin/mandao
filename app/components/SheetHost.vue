@@ -117,9 +117,8 @@ const comicPreview = useComicPreview()
 const shareUrl = computed(() =>
   import.meta.client ? `${window.location.origin}${route.path}` : '',
 )
-function chooseLanguage(value: Locale) {
-  setLocale(value)
-  backSheet()
+async function chooseLanguage(value: Locale) {
+  if (await setLocale(value) && requestedSheet.value === 'language') backSheet()
 }
 function chooseAppearance(value: string) {
   setAppearance(value)
@@ -351,11 +350,12 @@ async function copyLink() {
       <div class="auth-welcome">
         <div class="auth-art">
           <img
-            src="/images/login-character.png"
+            src="/images/login-character.webp"
             alt=""
             aria-hidden="true"
-            width="1024"
-            height="1536"
+            width="400"
+            height="600"
+            decoding="async"
           >
         </div>
         <h3>{{ t('Hi!') }}</h3>

@@ -9,7 +9,7 @@ const title = computed(() => collection.value?.title || t('See all'))
 function restoreHomeTab() {
   if (collection.value?.groupId) selectedTab.value = collection.value.groupId
 }
-useSeoMeta({ title: () => `${title.value} · MANDO` })
+useSeoMeta({ title: () => title.value })
 </script>
 
 <template>

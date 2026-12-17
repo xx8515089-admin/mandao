@@ -13,7 +13,7 @@ export function useComicRepository() {
   const api = useApi()
   const revision = useState('account-revision', () => 0)
   const catalogContext = useCatalogContext()
-  const initialization = useState<{ context: string, data: Home } | null>('comics-initialization', () => null)
+  const genreSnapshot = useState<{ context: string, genres: Genre[] } | null>('comics-init-genres', () => null)
   const initRequests = useNuxtApp().$comicInitRequests
   const initContext = () => catalogContext.value
   const cache = import.meta.client ? useNuxtApp().$catalogCache : undefined
@@ -24,15 +24,17 @@ export function useComicRepository() {
   }
   async function initialize(fresh = false): Promise<Home> {
     const context = initContext()
-    if (!fresh && initialization.value?.context === context) return initialization.value.data
     return initRequests.read(context, async () => {
       const data = (await api<Home>('/api/comics/init', { method: 'GET', query: { isWeb: 1 } })).data || {}
-      if (initContext() === context) initialization.value = { context, data }
+      // Only genres need to cross hydration in addition to the mapped homepage.
+      if (initContext() === context) genreSnapshot.value = { context, genres: data.genre || [] }
       return data
-    }, 0)
+    }, Number.POSITIVE_INFINITY, fresh)
   }
   async function genres(): Promise<Genre[]> {
-    return mock ? demoGenres.filter(g => g !== 'All').map((genre, id) => ({ id: id + 1, genre })) : (await initialize()).genre || []
+    if (mock) return demoGenres.filter(g => g !== 'All').map((genre, id) => ({ id: id + 1, genre }))
+    if (genreSnapshot.value?.context === initContext()) return genreSnapshot.value.genres
+    return (await initialize()).genre || []
   }
   async function page(query: ComicQuery = {}, page = 1, pageSize = 21) {
     if (mock) {
@@ -82,20 +84,16 @@ export function useComicRepository() {
           ].map((module, index) => ({ ...module, id: `demo-${index}`, groupTitle: '', canSeeAll: module.style !== 6, layout: resolveHomeLayout(module.style, module.title), source: resolveHomeSource(module.style) })) }],
           community: [], notice: '',
         }
-        // Start fallback content alongside initialization, and handle early errors
-        // even when successful initialization means this result is not needed.
-        const catalog = page().then(data => ({ data }), (error: unknown) => ({ error }))
         let data: Home
         try {
           data = await initialize(fresh)
         }
         catch (error) {
           if (apiCode(error) === -401 || apiCode(error) === -404) throw error
-          const fallback = await catalog
-          if ('error' in fallback) throw fallback.error
+          const fallback = await page()
           return {
             groups: [{ id: 'fallback', title: 'Discover', modules: [
-              { id: 'catalog', title: 'Discover', groupTitle: '', canSeeAll: false, style: null, layout: 'rail', source: 'init', comics: fallback.data.list },
+              { id: 'catalog', title: 'Discover', groupTitle: '', canSeeAll: false, style: null, layout: 'rail', source: 'init', comics: fallback.list },
               { id: 'fallback-rank', title: 'Top Ranking', groupTitle: '', canSeeAll: false, style: 3, layout: 'ranked', source: 'rank', comics: [] },
               { id: 'fallback-week', title: 'Weekly recommendations', groupTitle: '', canSeeAll: false, style: 6, layout: 'weekly', source: 'week', comics: [] },
             ] }],

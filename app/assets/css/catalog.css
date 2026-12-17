@@ -23,12 +23,10 @@
 }
 .nsfw-track {
   --thumb-size: 21px;
-  --label-width: 41px;
-  --switch-gap: 4px;
+  --label-width: 45px;
   --slide: transform 180ms ease-in-out;
   display: flex;
   align-items: center;
-  gap: var(--switch-gap);
   padding: 2px;
   border: 1px solid var(--line);
   border-radius: inherit;
@@ -49,10 +47,12 @@
 }
 .nsfw-label {
   width: var(--label-width);
+  padding-top: 2px;
   transition: var(--slide);
   text-align: center;
   font-size: 11px;
   font-weight: 700;
+  line-height: 1;
 }
 .nsfw-thumb::before {
   content: '';
@@ -67,15 +67,17 @@
   color: var(--orange);
 }
 .nsfw-switch[aria-checked='true'] .nsfw-thumb {
-  transform: translateX(calc(var(--label-width) + var(--switch-gap)));
+  transform: translateX(var(--label-width));
   background: var(--orange);
   color: #fff;
 }
 .nsfw-switch[aria-checked='true'] .nsfw-label {
-  transform: translateX(calc(0px - var(--thumb-size) - var(--switch-gap)));
+  transform: translateX(calc(0px - var(--thumb-size)));
 }
-.home-page .home-tabs {
-  margin-bottom: 0;
+@media (max-width: 899px) {
+  .home-page:has(.home-tabs) {
+    padding-bottom: 54px;
+  }
 }
 @media (max-width: 380px) {
   .home-header {
@@ -695,8 +697,8 @@
 .detail-reading-bar .button {
   width: 100%;
 }
-.detail-page {
-  padding-bottom: 112px;
+.app-shell:has(.detail-reading-bar) {
+  padding-bottom: calc(112px + env(safe-area-inset-bottom));
 }
 .chapter-note {
   color: var(--muted);
@@ -776,3 +778,67 @@
 .age-dialog-actions { display: flex; gap: 10px; margin-top: 16px; }
 .age-dialog-actions button { min-width: 58px; min-height: 40px; padding: 6px 12px; border-radius: 9px; background: #201e20; font-size: 16px; font-weight: 700; }
 .age-dialog-actions button:last-child { flex: 1; background: var(--orange); color: var(--accent-ink); }
+@media (min-width: 900px) {
+  .home-header {
+    position: static;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+  .home-page .hero-card {
+    width: 100%;
+    margin-inline: 0;
+    aspect-ratio: 2.35;
+    max-height: 460px;
+  }
+  .home-page .hero-caption {
+    padding: 100px 30px 28px;
+  }
+  .home-page .hero-caption h1 {
+    font-size: 34px;
+  }
+  .comic-grid {
+    grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
+    gap: 24px 18px;
+  }
+  .catalog-rail {
+    grid-auto-columns: 148px;
+  }
+  .ranking-rail {
+    grid-auto-columns: calc((100% - 28px) / 3);
+  }
+  .catalog-rail,
+  .ranking-rail {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+  .detail-page {
+    max-width: 920px;
+  }
+  .detail-hero {
+    grid-template-columns: 176px minmax(0, 1fr);
+    gap: 24px;
+  }
+  .detail-cover {
+    height: 248px;
+  }
+  .detail-info h1 {
+    font-size: 30px;
+  }
+  .detail-description {
+    font-size: 14px;
+  }
+  .detail-preview {
+    max-width: 640px;
+  }
+  .episode-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .detail-reading-bar {
+    width: min(100%, 984px);
+    display: flex;
+    justify-content: center;
+  }
+  .detail-reading-bar .button {
+    max-width: 320px;
+  }
+}

@@ -1,8 +1,6 @@
 .reader {
-  min-height: 100dvh;
   background: #111214;
   color: #f3f1ed;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
 }
 .reader-light {
   background: #faf9f6;

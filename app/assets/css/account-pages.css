@@ -201,34 +201,6 @@
   color: var(--orange);
   margin: 6px 0 22px;
 }
-.character-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-.character-card {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-}
-.character-card > .comic-art {
-  height: 200px;
-}
-.character-card > div:not(.comic-art) {
-  padding: 14px;
-}
-.character-card h2 {
-  font-size: 13px;
-  font-weight: 500;
-  margin: 9px 0;
-}
-.character-card .button {
-  min-height: 36px;
-  padding: 8px;
-  font-size: 10px;
-  width: 100%;
-}
 .balance-card {
   display: flex;
   justify-content: space-between;
@@ -304,7 +276,7 @@
   padding: 16px;
   margin-bottom: 22px;
   background: var(--accent-soft);
-  border: 1px solid #ff835c30;
+  border: 1px solid #F8410530;
   border-radius: 14px;
   color: var(--orange);
 }
@@ -430,4 +402,16 @@
 }
 .error-page .button {
   margin: 5px;
+}
+@media (min-width: 900px) {
+  .me-page,
+  .reader-account {
+    max-width: 760px;
+  }
+  .account-management-page,
+  .account-history-page,
+  .recharge-page {
+    max-width: 760px;
+    margin-inline: auto;
+  }
 }

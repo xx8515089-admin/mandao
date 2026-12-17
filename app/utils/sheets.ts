@@ -52,7 +52,7 @@ export function sheetAfterLogin(stack: SheetName[], next: SheetName): SheetName[
   const previous = index < 0 ? stack : stack.slice(0, index)
   return previous.at(-1) === next ? previous : [...previous, next]
 }
-export const accountDestinations = ['/account/settings', '/account/coins', '/account/orders', '/account/characters', '/account/subscription'] as const
+export const accountDestinations = ['/account/settings', '/account/coins', '/account/orders', '/account/subscription'] as const
 export type AccountDestination = (typeof accountDestinations)[number]
 
 export function loginReturnTo(value: unknown): AccountDestination | undefined {

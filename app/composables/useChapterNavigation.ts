@@ -2,6 +2,7 @@ import type { Comic, ChapterSummary } from '~/types/comic'
 import { chapterIsLocked } from '~/utils/chapterAccess'
 import { chapterNavigationInterrupted, createChapterNavigation } from '~/utils/chapterNavigation'
 import { apiCode, apiMessage } from '~/utils/api'
+import { useComicRepository } from '~/services/comics'
 
 export function useChapterNavigation(comic: () => Comic | null | undefined, ensureComic?: () => Promise<Comic>, afterLogin = false) {
   const { loggedIn, isMember, balance, revision } = useAccount()
@@ -12,6 +13,7 @@ export function useChapterNavigation(comic: () => Comic | null | undefined, ensu
   const { context } = useComicPreview()
   const { purchase, hasConfirmedPurchase } = useChapterPurchase()
   const { prepareChapter } = usePayment()
+  const repo = useComicRepository()
   const openingChapter = ref(false)
   const chapterNavigationError = ref('')
   let active = true
@@ -43,7 +45,11 @@ export function useChapterNavigation(comic: () => Comic | null | undefined, ensu
       if (result.chapter) prepareChapter(target, result.chapter)
       return result
     },
-    gate: async (panel, target) => openSheet(panel, { chapter: target.position, replaceAuth: afterLogin }),
+    gate: async (panel, target) => {
+      // The login sheet intercepts this attempt before the reader can load the chapter.
+      if (panel === 'login') void repo.chapterById(target.chapterId, target.position).catch(() => {})
+      return openSheet(panel, { chapter: target.position, replaceAuth: afterLogin })
+    },
     read: async (target) => {
       const path = `/read/${target.comicId}/${target.position}`
       // A direct reader login can resume this same route. Refresh its previous

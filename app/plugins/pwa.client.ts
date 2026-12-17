@@ -5,11 +5,12 @@ interface InstallPromptEvent extends Event {
 
 export default defineNuxtPlugin((nuxtApp) => {
   const canInstall = useState('pwa-can-install', () => false)
-  const iosInstall = useState('pwa-ios-install', () => false)
+  const installGuide = useState('pwa-install-guide', () => '')
   const installing = useState('pwa-installing', () => false)
   const updateAvailable = useState('pwa-update-available', () => false)
   const updating = useState('pwa-updating', () => false)
   let prompt: InstallPromptEvent | undefined
+  let installed = false
   let registration: ServiceWorkerRegistration | undefined
   let reloadRequested = false
   let reloaded = false
@@ -40,11 +41,18 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   const standalone = window.matchMedia('(display-mode: standalone)')
   const isStandalone = () => standalone.matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  const isSafari = /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent)
+  const agent = navigator.userAgent
+  const isIOS = /iPad|iPhone|iPod/.test(agent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const isChrome = /Chrome\//.test(agent) && !/Edg|OPR\/|; wv/.test(agent)
+  let guide = ''
+  if (isIOS) guide = 'Open the Share menu, then tap Add to Home Screen.'
+  else if (isChrome && /Android/.test(agent)) guide = 'In Chrome, open the menu and choose Install and create shortcut → Install.'
+  else if (isChrome) guide = 'In Chrome, open the menu and choose Cast, save, and share → Install page as app.'
+
   const syncInstall = () => {
-    iosInstall.value = isIOS && isSafari && !isStandalone()
-    canInstall.value = Boolean(prompt) && !isStandalone()
+    const showInstall = !installed && !isStandalone()
+    installGuide.value = showInstall ? guide : ''
+    canInstall.value = showInstall && Boolean(prompt)
   }
   syncInstall()
   standalone.addEventListener('change', syncInstall)
@@ -54,9 +62,9 @@ export default defineNuxtPlugin((nuxtApp) => {
     syncInstall()
   })
   window.addEventListener('appinstalled', () => {
+    installed = true
     prompt = undefined
-    canInstall.value = false
-    iosInstall.value = false
+    syncInstall()
   })
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     updateAvailable.value = false
@@ -86,7 +94,7 @@ export default defineNuxtPlugin((nuxtApp) => {
         void registration?.update().catch(() => {})
       })
     }
-    catch (error) { console.warn('[MANDO] PWA registration unavailable', error) }
+    catch (error) { console.warn('[ManDao] PWA registration unavailable', error) }
   }
   nuxtApp.hook('app:mounted', () => {
     if (document.readyState === 'complete') void register()

@@ -17,7 +17,7 @@ function readTime(id: string) {
       }).format(new Date(value))
     : ''
 }
-useSeoMeta({ title: 'Reading history · MANDO' })
+useSeoMeta({ title: 'Reading history' })
 </script>
 
 <template>

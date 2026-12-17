@@ -16,7 +16,7 @@ document.documentElement.lang = locale
 const appearance = document.cookie.match(/(?:^|;\s*)mando-appearance=([^;]*)/)?.[1]
 const light = appearance === 'light' || (appearance === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches)
 document.documentElement.dataset.theme = light ? 'light' : 'dark'
-document.title = `${copy[0]} · MANDO`
+document.title = copy[0]
 for (const [index, key] of ['label', 'title', 'description', 'retry', 'saved'].entries()) {
   document.querySelector(`[data-copy="${key}"]`).textContent = copy[index]
 }

@@ -277,7 +277,7 @@ test('production proxy preserves the API contract and isolates user sessions', {
   const googleCookie = challenge.headers.get('set-cookie')!.split(';')[0]!
   assert.match(challenge.headers.get('set-cookie')!, /HttpOnly/i)
   const { nonce } = await challenge.json()
-  const googleHeaders = { 'Content-Type': 'application/json', 'Origin': base, 'Cookie': googleCookie }
+  const googleHeaders = { 'Content-Type': 'application/json', 'Origin': base, 'Cookie': googleCookie, 'X-UUID': 'guest.fixture' }
   const googleAuth = (body: Record<string, unknown>, headers = googleHeaders, query = '') => fetch(`${base}/api/auth/google${query}`, { method: 'POST', headers, body: JSON.stringify(body) })
   const beforeRejectedGoogle = requests.length
   assert.equal((await call('/api/user/register', { method: 'POST', headers: googleHeaders, body: JSON.stringify({ type: 'google', accessToken: 'fixture-valid', nonce }) })).status, 400)
@@ -291,7 +291,7 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.equal((await googleAuth({ accessToken: 'fixture-valid', nonce: 'wrong-nonce' })).status, 401)
   const googleLogin = await googleAuth({ accessToken: 'fixture-valid', nonce, accountId: 'forged-id', email: 'forged@example.test', channelId: 'promo', click_id: 'click-42', pixel_id: 'pixel-7' }, googleHeaders, '?accountId=forged-id&email=forged@example.test')
   assert.equal(googleLogin.status, 200)
-  assert.deepEqual(JSON.parse(requests.at(-1)!.body), { type: 'google', accountId: 'verified-google-id', email: 'verified@gmail.com', nickname: 'Verified Reader', profile: 'https://example.test/avatar.png', channelId: 'promo', click_id: 'click-42', pixel_id: 'pixel-7' })
+  assert.deepEqual(JSON.parse(requests.at(-1)!.body), { type: 'google', uuid: 'guest.fixture', accountId: 'verified-google-id', email: 'verified@gmail.com', nickname: 'Verified Reader', profile: 'https://example.test/avatar.png', channelId: 'promo', click_id: 'click-42', pixel_id: 'pixel-7' })
   assert.equal(new URL(requests.at(-1)!.url, base).searchParams.has('accountId'), false)
   assert.match(googleLogin.headers.get('set-cookie')!, /mando-session=test-google-token/)
   const googleResult = await googleLogin.json()
@@ -309,8 +309,10 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.equal((await guestResult.json()).data, true)
   assert.deepEqual(JSON.parse(requests.at(-1)!.body), guestFeedback)
   assert.equal(requests.at(-1)!.headers.authorization, undefined)
-  const login = await call('/api/user/register', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify({ type: 'email', accountId: 'fixture@example.test', password: 'fixture-only' }) })
+  const login = await call('/api/user/register', { method: 'POST', headers: { 'X-UUID': 'guest.fixture', 'Content-Type': 'application/json', 'Origin': base }, body: JSON.stringify({ type: 'email', accountId: 'fixture@example.test', password: 'fixture-only' }) })
   assert.equal(login.status, 200)
+  assert.equal(JSON.parse(requests.at(-1)!.body).uuid, 'guest.fixture')
+  assert.equal(requests.at(-1)!.headers['x-uuid'], 'guest.fixture')
   const cookie = login.headers.get('set-cookie')!
   assert.match(cookie, /HttpOnly/i)
   assert.match(cookie, /SameSite=Lax/i)
@@ -439,6 +441,9 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.match(rechargeHtml, /Pay Pal/)
   assert.match(rechargeHtml, /Airwallex/)
   assert.match(rechargeHtml, /Bonus included/)
+  assert.match(rechargeHtml, /Subscription and Billing Overview/)
+  assert.match(rechargeHtml, /Non-Refundable Coin Purchases/)
+  assert.doesNotMatch(rechargeHtml, /Before you pay/)
   assert.doesNotMatch(rechargeHtml, /class="purchase-way[^>]*>[^]*?Apple Pay[^]*?<\/label>/)
   const goodsRequest = requests.slice(checkoutStart).find(req => req.url.includes('/api/config/goods?'))!
   assert.equal(new URL(goodsRequest.url, base).searchParams.get('discounts'), '0', 'rendering checkout never claims a discount')
@@ -477,6 +482,8 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.ok(/Saved\s*<span\b[^>]*>31<\/span>/.test(libraryHtml), 'the initial Saved badge shows the server total')
   const memberHtml = await (await fetch(`${base}/recharge?type=member`, { headers: { Cookie: auth } })).text()
   const visibleMember = memberHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
+  assert.match(visibleMember, /ManDao offers VIP Membership/)
+  assert.match(visibleMember, /Account Plan Controls/)
   assert.ok(visibleMember.includes('$83.99') && visibleMember.includes('12 weeks'), 'the target plan displays the renewal quote and billing cycle')
   assert.ok(!/Current plan|Scheduled|Refund requests/.test(visibleMember), 'subscription status stays on the management page')
   assert.ok(!/\$37\.80|Pay Now/.test(visibleMember), 'existing subscribers do not see first payment pricing or the purchase button')
@@ -584,7 +591,9 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.equal(conflict.requestRejected, undefined, 'upstream errors cannot claim a purchase was never forwarded')
 
   mode = 'chapter-locked'
-  assert.equal((await (await call('/api/comics/chapter/details?chapterId=236974', { headers: { Cookie: auth } })).json()).code, -101)
+  assert.equal((await (await call('/api/comics/chapter/details?chapterId=236974', { headers: { 'Cookie': auth, 'X-UUID': 'guest.fixture' } })).json()).code, -101)
+  assert.equal(requests.at(-1)!.headers['x-uuid'], 'guest.fixture')
+  assert.ok(requests.at(-1)!.headers.authorization)
   mode = 'insufficient-coins'
   assert.equal((await (await call('/api/comics/chapter/buy', { method: 'POST', headers: { ...authHeaders, 'Origin': base, 'Content-Type': 'application/json' }, body: JSON.stringify({ chapterId: 236974 }) })).json()).code, -102)
 
@@ -609,9 +618,9 @@ test('production proxy preserves the API contract and isolates user sessions', {
   mode = 'render'
   const catalogPagesStart = requests.length
   for (const [page, authenticated, expected] of [
-    ['/', false, ['/api/comics/init', '/api/comics/list', '/api/comics/rank']],
+    ['/', false, ['/api/comics/init', '/api/comics/rank']],
     ['/genres', false, ['/api/comics/init', '/api/comics/list']],
-    ['/', true, ['/api/user/info', '/api/comics/init', '/api/comics/list', '/api/comics/rank']],
+    ['/', true, ['/api/user/info', '/api/comics/init', '/api/comics/rank']],
   ] as const) {
     renderInitUnavailable = page === '/'
     let release!: () => void
@@ -626,12 +635,15 @@ test('production proxy preserves the API contract and isolates user sessions', {
         await delay(10)
       }
       for (const path of expected) assert.ok(requests.slice(start).some(req => req.url.startsWith(`/comics-project${path}?`)), `${page}: ${path} must start without waiting for other data`)
+      if (page === '/') assert.ok(!requests.slice(start).some(req => req.url.startsWith('/comics-project/api/comics/list?')), 'home only requests fallback content after initialization fails')
     }
     finally { release() }
     const response = await rendered
     assert.equal(response.status, 200)
     assert.match(await response.text(), /Fixture Comic/)
-    assert.equal(requests.slice(start).filter(req => req.url.startsWith('/comics-project/api/comics/list?')).length, 1, 'resolving genre labels must not restart the same list')
+    const lists = requests.slice(start).filter(req => req.url.startsWith('/comics-project/api/comics/list?'))
+    assert.equal(lists.length, 1, `${page}: fetch the filtered or fallback list once`)
+    assert.equal(lists[0]!.headers.authorization, authenticated ? 'ssr-account-fixture' : undefined)
     for (const path of expected) {
       const matching = requests.slice(start).filter(req => req.url.startsWith(`/comics-project${path}?`))
       assert.equal(matching.length, 1, `${page}: preloading must not duplicate ${path}`)
@@ -707,7 +719,7 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.doesNotMatch(homeMarkup, /href="\/more\/10-5"/, 'missing more does not implicitly enable See all')
   assert.match(homeMarkup, /data-home-module="10-3"/, 'a disabled more link does not hide module content')
   assert.match(html, /Actual Rank Comic/)
-  assert.doesNotMatch(homeMarkup, /Wrong init rank content/, 'rendered rankings must not use the raw initialization cards retained in hydration state')
+  assert.doesNotMatch(html, /Wrong init rank content/, 'discard unused initialization cards from both rendered rankings and hydration state')
   assert.equal([...html.matchAll(/data-home-source="rank"/g)].length, 1, 'ranking appears only in its configured module')
   assert.equal([...html.matchAll(/data-home-source="week"/g)].length, 1, 'weekly data appears only in its configured module')
   assert.deepEqual([...html.matchAll(/data-week-day="(\d)"/g)].map(match => match[1]), ['1', '2', '3', '4', '5', '6', '7'])
@@ -737,9 +749,13 @@ test('production proxy preserves the API contract and isolates user sessions', {
   assert.match(detailHtml, /Layout Comic 1/, 'a direct detail link renders full data without navigation state')
   assert.match(detailHtml, /href="\/read\/1\/1"/, 'reading becomes available from the loaded chapter list')
   assert.equal(requests.slice(detailStart).filter(req => req.url.includes('/comics/details?')).length, 1)
+  const uuid = requests.slice(detailStart).find(req => req.url.includes('/comics/details?'))!.headers['x-uuid']
+  assert.equal(typeof uuid, 'string')
+  const visitorCookie = detailResponse.headers.getSetCookie().find(cookie => cookie.startsWith('comic_guest_uuid='))?.split(';')[0]
+  assert.equal(visitorCookie, `comic_guest_uuid=${uuid}`)
   assert.ok(!requests.slice(detailStart).some(req => req.url.includes('/comics/similar?')), 'recommendations prefetch on the client without blocking server-rendered details')
   const readerStart = requests.length
-  const readerResponse = await fetch(`${base}/comics/1/11?channelId=reader&comics=1&readType=1&scrollTop=24`)
+  const readerResponse = await fetch(`${base}/comics/1/11?channelId=reader&comics=1&readType=1&scrollTop=24`, { headers: { Cookie: visitorCookie! } })
   assert.equal(readerResponse.status, 200)
   assert.equal(new URL(readerResponse.url).pathname, '/read/1/1')
   assert.equal(new URL(readerResponse.url).searchParams.get('scrollTop'), '24')
@@ -749,6 +765,7 @@ test('production proxy preserves the API contract and isolates user sessions', {
   }
   assert.match(await readerResponse.text(), /first.webp/)
   const chapterRequest = requests.findLast(req => req.url.includes('/chapter/details?'))!
+  assert.equal(chapterRequest.headers['x-uuid'], uuid)
   assert.equal(new URL(chapterRequest.url, 'http://fixture').searchParams.get('chapterId'), '11')
 
   mode = 'home-rank-error'

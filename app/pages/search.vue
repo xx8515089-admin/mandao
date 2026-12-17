@@ -100,10 +100,10 @@ const {
 )
 const results = computed(() => resultPage.value?.list || [])
 const { data: popular, error: popularError, status: popularStatus, refresh: refreshPopular } = useAsyncData('search-popular', () =>
-  repo.rank(), { watch: [catalogContext, revision], lazy: true },
+  hasFilters.value ? Promise.resolve([]) : repo.rank(), { watch: [hasFilters, catalogContext, revision], lazy: true },
 )
 useSeoMeta({
-  title: () => (term.value ? `Search：${term.value} · MANDO` : 'Search comics · MANDO'),
+  title: () => (term.value ? `Search：${term.value}` : 'Search comics'),
 })
 </script>
 

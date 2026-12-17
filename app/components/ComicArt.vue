@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const { t } = useLocale()
-const props = defineProps<{ cover: number, title?: string, url?: string }>()
+const props = defineProps<{ cover: number, title?: string, url?: string, priority?: boolean }>()
 // The 1254px square atlas contains six 418 × 627 portrait covers.
 const tile = computed(() => ((Math.trunc(props.cover) % 6) + 6) % 6)
 const viewBox = computed(
@@ -35,7 +35,7 @@ watch(
       focusable="false"
     >
       <image
-        href="/images/comic-atlas.png"
+        href="/images/comic-atlas.webp"
         width="1254"
         height="1254"
       />
@@ -46,7 +46,8 @@ watch(
       class="comic-art-image"
       :src="url"
       :alt="t('')"
-      loading="lazy"
+      :loading="priority ? 'eager' : 'lazy'"
+      :fetchpriority="priority ? 'high' : undefined"
       decoding="async"
       @error="failed = true"
     >

@@ -13,7 +13,7 @@ const {
 } = await useAsyncData('featured-comics', () => repo.home(), { watch: [catalogContext], lazy: true })
 const picks = computed(() => all.value?.groups.flatMap(group => group.modules.flatMap(m => m.comics)) || [])
 const { data: trending, error: rankError, refresh: refreshRank } = await useAsyncData('featured-rank', () => repo.rank(), { watch: [catalogContext], lazy: true })
-useSeoMeta({ title: 'Featured · MANDO' })
+useSeoMeta({ title: 'Featured' })
 </script>
 
 <template>

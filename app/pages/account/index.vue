@@ -5,7 +5,7 @@ import { apiMessage } from '~/utils/api'
 defineOptions({ name: 'AccountPage' })
 definePageMeta({ alias: '/me', key: 'account', keepalive: true })
 const { t, locale, date } = useLocale()
-const { user, loggedIn, accountError, refresh: refreshAccount } = useAccount()
+const { user, profilePreview, loggedIn, accountError, refresh: refreshAccount } = useAccount()
 async function retryAccount() {
   try {
     await refreshAccount()
@@ -14,10 +14,21 @@ async function retryAccount() {
 }
 const { automaticUnlock, toggleUnlock, appearance } = useAccountPreferences()
 const { openSheet } = useSheet()
+const { canInstall, installGuide, installing, install } = usePwa()
+const showInstallHelp = ref(false)
+const canShowInstallHelp = computed(() => Boolean(installGuide.value) && !canInstall.value && !installing.value)
+function handleInstall() {
+  if (canInstall.value) {
+    showInstallHelp.value = false
+    void install()
+  }
+  else showInstallHelp.value = !showInstallHelp.value
+}
 const language = computed(() => languageOptions.find(item => item.value === locale.value)?.label)
-const displayName = computed(() => user.value?.nickname || user.value?.email || user.value?.accountId || t('Me'))
+const displayName = computed(() => user.value?.nickname || user.value?.email || user.value?.accountId || profilePreview.value?.nickname || t('Me'))
+const avatar = computed(() => user.value?.profile?.trim() || profilePreview.value?.profile?.trim())
 const avatarFailed = ref(false)
-watch(() => user.value?.profile, () => {
+watch(avatar, () => {
   avatarFailed.value = false
 })
 const provider = computed(() => ({ google: 'Google', facebook: 'Facebook', apple: 'Apple', email: t('Email') } as Record<string, string>)[user.value?.type?.toLowerCase() || ''])
@@ -28,14 +39,14 @@ const accountLinks = [
   { label: 'Coin history', to: '/account/coins', icon: 'Wallet' },
   { label: 'Order management', to: '/account/orders', icon: 'Receipt' },
 ] as const
-useSeoMeta({ title: 'Me · MANDO' })
+useSeoMeta({ title: 'Me' })
 </script>
 
 <template>
   <div class="page-container inner-page me-page">
     <header class="page-heading me-heading">
       <h1>{{ t('Me') }}</h1>
-      <span class="me-wordmark">MANDO</span>
+      <span class="me-wordmark">ManDao</span>
     </header>
 
     <section
@@ -49,16 +60,11 @@ useSeoMeta({ title: 'Me · MANDO' })
       >
         <span class="me-avatar">
           <img
-            v-if="user?.profile && !avatarFailed"
-            :src="user.profile"
+            :src="avatar && !avatarFailed ? avatar : '/images/default-avatar.png'"
             alt=""
             referrerpolicy="no-referrer"
             @error="avatarFailed = true"
           >
-          <span
-            v-else
-            class="me-initial"
-          >{{ displayName.slice(0, 1).toUpperCase() }}</span>
         </span>
         <span class="me-identity-copy">
           <strong :title="displayName">{{ displayName }}</strong>
@@ -88,11 +94,21 @@ useSeoMeta({ title: 'Me · MANDO' })
         class="me-identity"
         @click="openSheet('login')"
       >
-        <span class="me-avatar"><AppIcon
-          name="UserRound"
-          :size="29"
-        /></span>
-        <span class="me-identity-copy"><strong>{{ t('Sign in') }}</strong><small>{{ t('Your next favorite is out there') }}</small></span>
+        <span class="me-avatar">
+          <img
+            v-if="avatar && !avatarFailed"
+            :src="avatar"
+            alt=""
+            referrerpolicy="no-referrer"
+            @error="avatarFailed = true"
+          >
+          <AppIcon
+            v-else
+            name="UserRound"
+            :size="29"
+          />
+        </span>
+        <span class="me-identity-copy"><strong>{{ profilePreview?.nickname || t('Sign in') }}</strong><small>{{ profilePreview ? t('Sign in') : t('Your next favorite is out there') }}</small></span>
         <span class="me-signin-arrow"><AppIcon
           name="ArrowRight"
           :size="19"
@@ -114,7 +130,7 @@ useSeoMeta({ title: 'Me · MANDO' })
         to="/recharge?type=member"
       >
         <span class="me-membership-top">
-          <span class="me-plus-label">MANDO <b>PLUS</b></span>
+          <span class="me-plus-label">ManDao <b>PLUS</b></span>
           <span
             v-if="user?.member === 1"
             class="me-member-status"
@@ -244,6 +260,35 @@ useSeoMeta({ title: 'Me · MANDO' })
             :size="15"
           />
         </button>
+        <ClientOnly>
+          <button
+            v-if="canInstall || installGuide || installing"
+            type="button"
+            class="me-row"
+            :disabled="installing"
+            :aria-expanded="canShowInstallHelp ? showInstallHelp : undefined"
+            :aria-controls="canShowInstallHelp ? 'pwa-install-help' : undefined"
+            @click="handleInstall"
+          >
+            <AppIcon
+              name="Plus"
+              :size="18"
+            />
+            <span>{{ t('Install ManDao') }}</span>
+            <AppIcon
+              name="ChevronRight"
+              :size="15"
+            />
+          </button>
+          <p
+            v-if="canShowInstallHelp"
+            v-show="showInstallHelp"
+            id="pwa-install-help"
+            class="account-local-note me-install-help"
+          >
+            {{ t(installGuide) }}
+          </p>
+        </ClientOnly>
         <div class="me-row">
           <AppIcon
             name="BookOpen"
@@ -259,12 +304,6 @@ useSeoMeta({ title: 'Me · MANDO' })
           </button>
         </div>
       </div>
-      <p
-        v-if="automaticUnlock"
-        class="account-local-note"
-      >
-        {{ t('Paid chapters will use your coins automatically while reading.') }}
-      </p>
     </section>
     <section
       class="menu-section me-support"
@@ -362,6 +401,7 @@ useSeoMeta({ title: 'Me · MANDO' })
 .me-page .me-menu { border-radius: 17px; }
 .me-page .me-row { padding: 13px 16px; gap: 12px; min-height: 54px; font-size: 12px; }
 .me-page .me-row > small { max-width: 35%; text-align: right; }
+.me-install-help { margin: 0; padding: 10px 16px; }
 .me-page .me-row > svg:last-child { width: 14px; }
 .me-page .me-support { margin-top: 14px; }
 @media (max-width: 360px) {

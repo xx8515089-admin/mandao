@@ -56,6 +56,14 @@ function confirmAge() {
   selectContentMode(true)
 }
 const selectedTab = useHomeTab()
+const pendingTab = ref<string>()
+const categorySwitched = ref(false)
+let tabFrame = 0
+function cancelTabSwitch() {
+  if (tabFrame) cancelAnimationFrame(tabFrame)
+  tabFrame = 0
+  pendingTab.value = undefined
+}
 // Accept existing bookmarks once; new tab selections only update page state.
 if (typeof route.query.tab === 'string') selectedTab.value = route.query.tab
 const repo = useComicRepository()
@@ -67,6 +75,8 @@ const deferServer = warmed.value
 const homeScroll = useState('home-scroll-position', () => 0)
 const selectedWeekDay = useState<WeekDay>('home-selected-weekday', () => 1)
 watch(context, () => {
+  cancelTabSwitch()
+  categorySwitched.value = false
   restore(context.value)
   homeScroll.value = 0
 })
@@ -102,6 +112,7 @@ const weekError = shallowRef<unknown>()
 const weekPending = ref(true)
 let weekRequest = 0
 async function refreshWeek() {
+  if (!needsWeek.value) return
   const request = ++weekRequest
   const requestedContext = context.value
   weekError.value = undefined
@@ -126,9 +137,8 @@ onMounted(() => {
     void navigateTo({ path: '/', query, hash: route.hash }, { replace: true })
   }
   selectedWeekDay.value = (new Date().getDay() || 7) as WeekDay
-  void refreshWeek()
-  // All seven days share one response. Selecting a weekday only changes the view.
-  watch(context, refreshWeek)
+  // Load the shared seven-day response only when the active category uses it.
+  watch([context, needsWeek], refreshWeek, { immediate: true })
 })
 let scrollFrame = 0
 let active = false
@@ -157,10 +167,12 @@ onDeactivated(() => {
   ageDialog.value?.close()
   active = false
   cancelAnimationFrame(scrollFrame)
+  cancelTabSwitch()
 })
 onBeforeUnmount(() => {
   stopPageHook()
   cancelAnimationFrame(scrollFrame)
+  cancelTabSwitch()
   weekRequest++
 })
 const homePending = computed(() => status.value === 'pending' || status.value === 'idle')
@@ -169,6 +181,28 @@ const displayedHome = computed(() => cached('home'))
 const displayedRanking = computed(() => cached('ranking'))
 const displayedWeek = computed(() => cached('week'))
 const activeGroup = computed(() => selectHomeGroup(displayedHome.value?.groups || [], selectedTab.value))
+const needsWeek = computed(() => activeGroup.value?.modules.some(module => module.source === 'week') === true)
+function selectTab(id: string) {
+  if (pendingTab.value === id) return
+  cancelTabSwitch()
+  if (id === activeGroup.value?.id) {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    return
+  }
+  pendingTab.value = id
+  // Paint the selected tab before mounting the next category.
+  tabFrame = requestAnimationFrame(() => {
+    tabFrame = requestAnimationFrame(() => {
+      tabFrame = 0
+      pendingTab.value = undefined
+      if (!displayedHome.value?.groups.some(group => group.id === id)) return
+      homeScroll.value = 0
+      window.scrollTo({ top: 0, behavior: 'instant' })
+      categorySwitched.value = true
+      selectedTab.value = id
+    })
+  })
+}
 const community = computed(() => activeGroup.value?.id === displayedHome.value?.groups[0]?.id ? displayedHome.value?.community || [] : [])
 const modules = computed(() => orderHomeModules(activeGroup.value?.modules || []).map(module =>
   module.source === 'rank' ? { ...module, comics: displayedRanking.value || [] } : module,
@@ -183,7 +217,7 @@ function retryModule(source: HomeSource) {
   if (source === 'week') return refreshWeek()
   return refresh()
 }
-useSeoMeta({ title: 'Discover · MANDO' })
+useSeoMeta({ title: 'Discover' })
 </script>
 
 <template>
@@ -224,7 +258,7 @@ useSeoMeta({ title: 'Discover · MANDO' })
     <div>
       <header class="home-header">
         <div class="discover-heading">
-          <AppBrand />
+          <AppBrand home-logo />
           <button
             v-if="showSwitch"
             type="button"
@@ -248,11 +282,12 @@ useSeoMeta({ title: 'Discover · MANDO' })
             :aria-label="t('Search comics')"
           ><AppIcon name="Search" /></NuxtLink>
         </div>
-        <HomeTabs
-          :groups="displayedHome?.groups || []"
-          :selected-id="activeGroup?.id"
-        />
       </header>
+      <HomeTabs
+        :groups="displayedHome?.groups || []"
+        :selected-id="pendingTab ?? activeGroup?.id"
+        @select="selectTab"
+      />
       <div :aria-busy="homePending && !displayedHome">
         <ApiState
           :error="homePending || displayedHome ? undefined : error"
@@ -274,9 +309,13 @@ useSeoMeta({ title: 'Discover · MANDO' })
             v-for="(module, index) in modules"
             :key="module.id"
           >
-            <HomeViewportSection>
+            <HomeViewportSection
+              :class="{ 'home-category-enter': categorySwitched && index === 0 }"
+              :defer-initial="categorySwitched && index > 0"
+            >
               <HomeModule
                 :module="module"
+                :priority="index === 0"
                 :group-id="activeGroup?.id"
                 :week="module.source === 'week' ? displayedWeek : undefined"
                 :week-day="selectedWeekDay"
@@ -292,11 +331,17 @@ useSeoMeta({ title: 'Discover · MANDO' })
           </template>
           <p
             v-if="!modules.length && !community.length"
+            :key="activeGroup?.id"
             class="empty-state"
+            :class="{ 'home-category-enter': categorySwitched }"
           >
             {{ t('No comics yet') }}
           </p>
-          <HomeViewportSection v-if="community.length">
+          <HomeViewportSection
+            v-if="community.length"
+            :class="{ 'home-category-enter': categorySwitched && !modules.length }"
+            :defer-initial="categorySwitched && modules.length > 0"
+          >
             <section
               class="catalog-section"
             >
@@ -319,3 +364,12 @@ useSeoMeta({ title: 'Discover · MANDO' })
     </div>
   </div>
 </template>
+
+<style scoped>
+@media (prefers-reduced-motion: no-preference) {
+  .home-category-enter { animation: home-category-enter 160ms ease-out; }
+  @keyframes home-category-enter {
+    from { opacity: 0.72; transform: translateY(4px); }
+  }
+}
+</style>

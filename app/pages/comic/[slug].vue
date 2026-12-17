@@ -55,7 +55,7 @@ const chapters = computed(() => {
   return (reversed.value ? entries.reverse() : entries).slice(0, chapterLimit.value)
 })
 useSeoMeta({
-  title: () => `${comic.value?.title || 'Comic details'} · MANDO`,
+  title: () => comic.value?.title || 'Comic details',
   description: () => comic.value?.description,
 })
 </script>
@@ -151,10 +151,6 @@ useSeoMeta({
       >
         {{ saveError }}
       </p>
-      <NuxtLink
-        :to="`/account/characters?comic=${comic.id}`"
-        class="text-link"
-      >{{ t('AI Characters') }}</NuxtLink>
       <ComicDescription
         v-if="comic.description.trim()"
         :key="comic.id"

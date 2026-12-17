@@ -63,7 +63,7 @@ const {
   return { key, ...await repo.page(criteria, 1, pageSize) }
 }, { lazy: true })
 const pending = computed(() => status.value === 'pending' || status.value === 'idle')
-const { items: results, total, pending: morePending, error: moreError, hasMore, loadMore } = useInfinitePages(
+const { items: results, pending: morePending, error: moreError, hasMore, loadMore } = useInfinitePages(
   () => listKey.value,
   () => resultPage.value,
   page => repo.page({ ...query.value }, page, pageSize),
@@ -86,7 +86,7 @@ function filter(key: string, value: string) {
     },
   })
 }
-useSeoMeta({ title: 'Browse · MANDO' })
+useSeoMeta({ title: 'Browse' })
 </script>
 
 <template>
@@ -136,17 +136,11 @@ useSeoMeta({ title: 'Browse · MANDO' })
         </button>
       </div>
     </div>
-    <div class="results-heading">
-      <span
-        v-if="pending"
-        aria-hidden="true"
-      />
-      <span v-else-if="error">{{ t('Results unavailable') }}</span>
-      <span
-        v-else
-        aria-live="polite"
-      >{{ t('Discover') }} <strong>{{ t(total) }}</strong> {{ t('comics')
-      }}</span>
+    <div
+      v-if="!pending && error"
+      class="results-heading"
+    >
+      <span>{{ t('Results unavailable') }}</span>
     </div>
     <ApiState
       v-if="pending"

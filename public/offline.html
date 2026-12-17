@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#121315">
     <meta name="robots" content="noindex">
-    <title>You’re offline · MANDO</title>
+    <title>You’re offline</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
       * { box-sizing: border-box; }
@@ -16,16 +16,17 @@
       header img { width: 32px; height: 32px; }
       .content { margin-block: auto; padding: 52px 0 64px; text-align: center; }
       .art { position: relative; width: 188px; height: 170px; margin: 0 auto 32px; }
-      .halo { position: absolute; inset: 7px 15px 0; border: 1px solid #ff835c20; border-radius: 50%; background: radial-gradient(circle, #ff835c15, transparent 70%); }
-      .halo::after { content: ''; position: absolute; inset: 19px; border: 1px dashed #ff835c30; border-radius: 50%; }
+      .halo { position: absolute; inset: 7px 15px 0; border: 1px solid #F8410520; border-radius: 50%; background: radial-gradient(circle, #F8410515, transparent 70%); }
+      .halo::after { content: ''; position: absolute; inset: 19px; border: 1px dashed #F8410530; border-radius: 50%; }
       .book { position: absolute; width: 126px; height: 106px; left: 27px; top: 36px; transform: rotate(-9deg); filter: drop-shadow(0 12px 18px #0003); }
-      .signal { position: absolute; right: 8px; bottom: 4px; width: 54px; height: 54px; padding: 13px; border-radius: 18px; border: 5px solid var(--paper); background: #ff835c; color: #35190f; }
+      .signal { position: absolute; right: 8px; bottom: 4px; width: 54px; height: 54px; padding: 13px; border-radius: 18px; border: 5px solid var(--paper); background: #F84105; color: #35190f; }
       .eyebrow { margin: 0 0 12px; font-size: 10px; letter-spacing: 2px; font-weight: 650; text-transform: uppercase; color: #ff9878; }
       h1 { max-width: 330px; margin: 0 auto; font-size: clamp(26px, 7vw, 32px); line-height: 1.2; letter-spacing: -.8px; text-wrap: balance; }
       .description { max-width: 300px; margin: 18px auto 28px; font-size: 14px; line-height: 1.75; color: var(--muted); }
-      button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 50px; min-width: 176px; padding: 12px 22px; border: 0; border-radius: 14px; background: #ff835c; color: #21100a; font: 650 14px system-ui, sans-serif; cursor: pointer; }
+      button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 50px; min-width: 176px; padding: 12px 22px; border: 0; border-radius: 14px; background: #F84105; color: #21100a; font: 650 14px system-ui, sans-serif; cursor: pointer; }
       button:focus-visible { outline: 2px solid var(--ink); outline-offset: 5px; }
-      footer { display: flex; align-items: center; justify-content: center; gap: 8px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.6; color: var(--muted); text-align: center; }
+      footer { text-align: center; }
+      .offline-note { display: flex; align-items: center; justify-content: center; gap: 8px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.6; color: var(--muted); text-align: center; }
       footer svg { flex-shrink: 0; color: #ff9878; }
       svg { display: block; }
       :root[data-theme='light'] { color-scheme: light; --paper: #faf9f6; --ink: #222125; --muted: #6e6d73; --line: #e5e2df; }
@@ -36,7 +37,7 @@
   </head>
   <body>
     <main>
-      <header><img src="/favicon.svg" alt="" width="32" height="32">MANDO</header>
+      <header><img src="/favicon.svg" alt="" width="32" height="32">ManDao</header>
       <section class="content" aria-labelledby="title">
         <div class="art" aria-hidden="true">
           <div class="halo"></div>
@@ -58,7 +59,8 @@
         <p class="description" data-copy="description">Reconnect to the internet to get back to your next chapter.</p>
         <button id="retry" type="button"><span data-copy="retry">Try again</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 10-2 5"/></svg></button>
       </section>
-      <footer><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4-5 7-8 9-3-2-8-5-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></svg><span data-copy="saved">Your reading progress stays on this device.</span></footer>
+      <footer><div class="offline-note"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4-5 7-8 9-3-2-8-5-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></svg><span data-copy="saved">Your reading progress stays on this device.</span></div>
+      <small lang="zh-Hant" style="display:block;margin-top:12px;text-align:center;color:var(--muted);font-size:12px">© 香港金昌源實業有限公司</small></footer>
     </main>
   </body>
 </html>

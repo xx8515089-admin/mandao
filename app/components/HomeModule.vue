@@ -2,7 +2,7 @@
 import type { HomeModule, HomeWeekDay, WeekDay } from '~/types/home'
 import { homeCollectionPath } from '~/utils/homeCollection'
 
-const props = defineProps<{ module: HomeModule, groupId?: string, week?: HomeWeekDay[], weekDay?: WeekDay, pending?: boolean, error?: unknown }>()
+const props = defineProps<{ module: HomeModule, groupId?: string, week?: HomeWeekDay[], weekDay?: WeekDay, pending?: boolean, error?: unknown, priority?: boolean }>()
 defineEmits<{ retry: [], selectWeek: [day: WeekDay] }>()
 const { t } = useLocale()
 const { remember } = useHomeCollection()
@@ -25,6 +25,7 @@ function rememberCollection() {
     <ComicCarousel
       v-if="module.layout === 'hero'"
       :comics="module.comics"
+      :priority="priority"
     />
     <template v-else>
       <SectionHeading
@@ -218,4 +219,12 @@ function rememberCollection() {
 }
 .home-wide-card { min-width: 0; scroll-snap-align: start; }
 .home-wide-art { aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; margin-bottom: 10px; }
+@media (min-width: 900px) {
+  .home-detail-list,
+  .home-wide-rail {
+    grid-auto-columns: calc((100% - 32px) / 3);
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+}
 </style>

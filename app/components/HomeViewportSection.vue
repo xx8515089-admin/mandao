@@ -1,13 +1,25 @@
 <script setup lang="ts">
+const props = defineProps<{ deferInitial?: boolean }>()
 const container = ref<HTMLElement>()
-const visible = ref(true)
-const reservedHeight = ref(0)
+const visible = ref(!props.deferInitial)
+const reservedHeight = ref(320)
 let observer: IntersectionObserver | undefined
 
 onMounted(() => {
-  if (!container.value || !('IntersectionObserver' in window) || !matchMedia('(pointer: coarse)').matches) return
+  const recycle = matchMedia('(pointer: coarse)').matches
+  if (!container.value || !('IntersectionObserver' in window) || (!recycle && !props.deferInitial)) {
+    visible.value = true
+    return
+  }
   observer = new IntersectionObserver(([entry]) => {
     if (!entry || !container.value?.isConnected) return
+    if (!recycle) {
+      if (entry.isIntersecting) {
+        visible.value = true
+        observer?.disconnect()
+      }
+      return
+    }
     if (!entry.isIntersecting && container.value.contains(document.activeElement)) return
     if (!entry.isIntersecting && visible.value) reservedHeight.value = entry.boundingClientRect.height
     visible.value = entry.isIntersecting

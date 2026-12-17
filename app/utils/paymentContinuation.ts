@@ -5,8 +5,23 @@ export interface PaymentChapter { comicId: string, chapterId: string, position: 
 export type ChapterPurchaseState = 'buying' | 'purchased'
 export const chapterConfirmationRequired = -103
 export function paymentReturnPath(value: unknown): string {
-  if (value === '/account/subscription' || value === '/recharge?type=member') return value
-  return typeof value === 'string' && /^\/(read|comic)\/[\w-]+(?:\/[1-9]\d*)?$/.test(value) ? value : '/bookshelf'
+  if (typeof value !== 'string' || !/^\/(?![/\\])/.test(value)) return '/bookshelf'
+  const path = value.split(/[?#]/, 1)[0]!
+  if (!/^\/(?:[\w-]+(?:\/[\w-]+)*\/?)?$/.test(path)
+    || /^\/payment\/result\/?$/.test(path)
+    || (path.startsWith('/read/') && !/^\/read\/[\w-]+\/[1-9]\d*\/?$/.test(path))) return '/bookshelf'
+  const url = new URL(value, 'https://mando.invalid')
+  for (const key of ['sheet', 'feedbackOrderId', 'loginReturnTo', 'loginChapter', 'unlockChapter', 'rechargeTabs', 'rechargeComic', 'rechargeChapter', 'rechargePosition', 'paymentReturn', 'paymentCancelled']) {
+    url.searchParams.delete(key)
+  }
+  return url.pathname + url.search + url.hash
+}
+
+export function paymentCallbackPath(returnTo: string, attemptId: string, cancelled = false) {
+  const url = new URL(paymentReturnPath(returnTo), 'https://mando.invalid')
+  url.searchParams.set('paymentReturn', attemptId)
+  if (cancelled) url.searchParams.set('paymentCancelled', '1')
+  return url.pathname + url.search + url.hash
 }
 export function paymentOrderStatus(value: unknown): -1 | 0 | 1 {
   const status = value && typeof value === 'object' && 'status' in value ? value.status : undefined

@@ -4,6 +4,7 @@ export default defineNuxtPlugin((nuxt) => {
   const binding = useSessionBinding()
   const { init } = useAccount()
   binding.checkSignal()
+  nuxt.hook('app:mounted', binding.syncProfile)
   let restoring = false
   async function restore() {
     if (restoring) return

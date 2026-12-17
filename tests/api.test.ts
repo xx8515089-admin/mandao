@@ -51,6 +51,14 @@ test('reader decodes serialized pages and rejects malformed or unsafe URLs', () 
   assert.equal(safeImage('javascript:alert(1)'), undefined)
 })
 
+test('animated covers and chapter pages keep the original CDN resource and query', () => {
+  for (const file of ['cover.gif', 'cover.webp', 'cover.apng', 'image']) {
+    const path = `//cdn.example.test/${file}?signature=abc%2B123`
+    assert.equal(mapComic({ id: 1, image: path }).coverUrl, `https:${path}`)
+    assert.deepEqual(mapChapter({ pages: JSON.stringify([path]) }, 1).pages, [`https:${path}`])
+  }
+})
+
 test('chapter login requirements remain separate from purchase access', () => {
   const comic = mapDetail({ id: 1, chapters: [
     { id: 11, number: 1, is_login: 0, user_buy: 0 },

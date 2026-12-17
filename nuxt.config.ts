@@ -9,7 +9,7 @@ export default defineNuxtConfig({
     // Async routes and cached pages must not wait for an outgoing DOM node.
     pageTransition: false,
     head: {
-      title: 'MANDO — Your next great read',
+      title: 'Discover',
       htmlAttrs: { lang: 'en-US' },
       style: [
         { key: 'app-canvas', textContent: 'html{background-color:#08090b}body{margin:0}', tagPriority: 'critical' },
@@ -17,11 +17,11 @@ export default defineNuxtConfig({
       meta: [
         {
           name: 'description',
-          content: 'Discover comics, save your favorites, and pick up where you left off on MANDO.',
+          content: 'Discover comics, save your favorites, and pick up where you left off on ManDao.',
         },
         { name: 'theme-color', content: '#121315' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
-        { name: 'apple-mobile-web-app-title', content: 'MANDO' },
+        { name: 'apple-mobile-web-app-title', content: 'ManDao' },
         { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
       ],
       link: [

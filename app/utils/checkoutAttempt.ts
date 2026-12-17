@@ -12,11 +12,16 @@ export interface CheckoutAttempt {
 export type ActiveCheckouts = Record<string, CheckoutAttempt | undefined>
 export type ActiveSubscriptionActions = Record<string, string | undefined>
 type PaymentStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
-export const pendingOrderKey = (userId: string) => `mando-pending-order-v2:${encodeURIComponent(userId)}`
+export const pendingOrderKey = (userId: string, attemptId?: string) =>
+  `mando-pending-order-v2:${encodeURIComponent(userId)}${attemptId ? `:${encodeURIComponent(attemptId)}` : ''}`
+export const planChangeKey = (userId: string, attemptId?: string) =>
+  `mando-plan-change:${userId}${attemptId ? `:${encodeURIComponent(attemptId)}` : ''}`
+export const checkoutReturnChannel = 'mando-checkout-return-v1'
+export const checkoutTabKey = 'mando-external-checkout-tab'
 
-export function pendingOrderFromStorage(storage: PaymentStorage, userId: string) {
+export function pendingOrderFromStorage(storage: PaymentStorage, userId: string, attemptId?: string) {
   try {
-    return restorePendingOrder(JSON.parse(storage.getItem(pendingOrderKey(userId)) || 'null'), userId)
+    return restorePendingOrder(JSON.parse(storage.getItem(pendingOrderKey(userId, attemptId)) || 'null'), userId)
   }
   catch { return null }
 }
@@ -41,7 +46,7 @@ export function checkoutRequests(active: ActiveCheckouts, storage: PaymentStorag
       returnTo: attempt.returnTo, chapter: paymentChapter(attempt.chapter),
       ...(url ? { checkoutUrl: url } : {}),
     }
-    storage.setItem(pendingOrderKey(attempt.userId), JSON.stringify(order))
+    storage.setItem(pendingOrderKey(attempt.userId, attempt.id), JSON.stringify(order))
     return order
   }
   function end(attempt: CheckoutAttempt) {

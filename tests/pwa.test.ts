@@ -121,7 +121,7 @@ test('only network failures return the offline page; HTTP errors retain their re
   assert.equal(sw.stored.get('mando-offline-test-build')?.size, 3)
 })
 
-test('updates remove only old MANDO offline caches and require an explicit skip-waiting message', async () => {
+test('updates remove only old ManDao offline caches and require an explicit skip-waiting message', async () => {
   const sw = worker()
   await sw.lifecycle('install')
   sw.stored.set('mando-offline-old-build', new Map())

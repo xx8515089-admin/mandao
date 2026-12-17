@@ -4,6 +4,7 @@ import { sessionIdentity } from './sessionIdentity'
 import { BackendResponseConfigurationError, decodeBackendResponse } from './backendResponse'
 import type { verifyGoogleCredential } from './googleAuth'
 import { entryValue } from '../../shared/entryAttribution'
+import { isVisitDetail, validGuestUuid } from '../../shared/guestVisit'
 
 export async function proxyBackend(event: H3Event, path: string, googleProfile?: Awaited<ReturnType<typeof verifyGoogleCredential>>) {
   setResponseHeader(event, 'Cache-Control', 'private, no-store')
@@ -36,6 +37,10 @@ export async function proxyBackend(event: H3Event, path: string, googleProfile?:
     'R-18': query.mandoContentMode === '1' || (query.mandoContentMode !== '0' && getCookie(event, 'mando-nsfw') === 'true') ? '1' : '0',
   }
   if (token) headers.Authorization = token
+  if (isVisitDetail('/' + path) || path === 'api/user/register') {
+    const uuid = getHeader(event, 'x-uuid')
+    if (validGuestUuid(uuid)) headers['X-UUID'] = uuid
+  }
   if (config.channelId) {
     headers['X-Channel-Id'] = config.channelId
     headers.channelId = config.channelId
@@ -47,6 +52,7 @@ export async function proxyBackend(event: H3Event, path: string, googleProfile?:
     if (!googleProfile && (!body || body.type !== 'email'))
       throw createError({ statusCode: 400, statusMessage: 'Unsupported sign-in provider' })
     if (body) {
+      if (headers['X-UUID']) body.uuid = headers['X-UUID']
       // Only attribution fields are copied from the browser for a verified Google login.
       for (const field of ['channelId', 'click_id', 'pixel_id']) {
         body[field] = entryValue(input?.[field])

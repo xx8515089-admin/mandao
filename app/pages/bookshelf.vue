@@ -77,7 +77,7 @@ watch([savedPage, recentPage], () => {
 watch(() => collection.value?.total, (total) => {
   if (total !== undefined && savedPage.value > Math.max(1, Math.ceil(total / 21))) savedPage.value = Math.max(1, Math.ceil(total / 21))
 })
-useSeoMeta({ title: 'Library · MANDO' })
+useSeoMeta({ title: 'Library' })
 </script>
 
 <template>
@@ -87,7 +87,7 @@ useSeoMeta({ title: 'Library · MANDO' })
   >
     <header class="page-heading">
       <div>
-        <span class="page-kicker">MANDO</span>
+        <span class="page-kicker">ManDao</span>
         <h1>{{ t('Library') }}</h1>
       </div>
     </header>
@@ -294,7 +294,7 @@ useSeoMeta({ title: 'Library · MANDO' })
 .library-item { position: relative; min-width: 0; border-radius: 12px; }
 .library-select { position: absolute; inset: 0; width: 100%; border-radius: 12px; }
 .library-select::before { content: ''; position: absolute; inset: 0 0 auto; aspect-ratio: .69; border: 2px solid transparent; border-radius: 12px; transition: border-color .16s, background-color .16s; }
-.is-selected .library-select::before { border-color: var(--orange); background: #ff835c08; }
+.is-selected .library-select::before { border-color: var(--orange); background: #F8410508; }
 .library-select:focus-visible { outline: none; }
 .library-select:focus-visible::before { outline: 2px solid var(--orange); outline-offset: 3px; }
 .library-check { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid #ffffffd9; background: #17191cb3; color: var(--accent-ink); box-shadow: 0 1px 5px #0003; transition: background-color .16s, border-color .16s; }

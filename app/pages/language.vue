@@ -2,7 +2,7 @@
 import { languageOptions } from '~/locales/messages'
 
 const { t, locale, setLocale } = useLocale()
-useSeoMeta({ title: 'Language · MANDO' })
+useSeoMeta({ title: 'Language' })
 </script>
 
 <template>

@@ -1,5 +1,9 @@
 export default defineNuxtPlugin({
   name: 'locale',
   enforce: 'pre',
-  setup: () => ({ provide: { appLocale: createAppLocale() } }),
+  async setup() {
+    const appLocale = createAppLocale()
+    await appLocale.prepare()
+    return { provide: { appLocale } }
+  },
 })

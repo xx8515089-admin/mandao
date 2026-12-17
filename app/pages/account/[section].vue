@@ -5,7 +5,7 @@ const route = useRoute()
 const router = useRouter()
 const sections = {
   settings: 'Account management', coins: 'Coin history', orders: 'Order management', subscription: 'Premium membership',
-  feedback: 'Feedback', terms: 'Terms of Service', privacy: 'Privacy Policy', characters: 'AI Characters',
+  feedback: 'Feedback', terms: 'Terms of Service', privacy: 'Privacy Policy',
 } as const
 const section = computed(() => String(route.params.section))
 if (!Object.hasOwn(sections, section.value)) throw createError({ statusCode: 404, statusMessage: 'Not Found', fatal: true })
@@ -19,7 +19,7 @@ function goBack(event: MouseEvent) {
     router.back()
   }
 }
-useSeoMeta({ title: () => `${t(title.value)} · MANDO` })
+useSeoMeta({ title: () => t(title.value) })
 </script>
 
 <template>
@@ -87,17 +87,14 @@ useSeoMeta({ title: () => `${t(title.value)} · MANDO` })
       v-else-if="section === 'feedback'"
       :order-id="typeof route.query.orderId === 'string' ? route.query.orderId : undefined"
     />
-    <CharacterList v-else-if="section === 'characters'" />
   </div>
 </template>
 
 <style scoped>
-.account-management-page { min-height: 100dvh; }
 .account-management-header { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; gap: 4px; align-items: center; padding: calc(4px + env(safe-area-inset-top)) 12px 4px; }
 .account-management-header a { display: grid; place-items: center; width: 40px; height: 44px; border-radius: 50%; }
 .account-management-header a:hover { color: var(--orange); }
 .account-management-header h1 { margin: 0; text-align: center; font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -.6px; }
-.account-history-page { min-height: 100dvh; }
 .account-history-header { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 8px; padding: calc(12px + env(safe-area-inset-top)) 20px 12px 12px; border-bottom: 1px solid var(--line); background: var(--paper); }
 .account-history-back { display: grid; place-items: center; min-height: 40px; border-radius: 50%; }
 .account-history-header h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -.5px; }

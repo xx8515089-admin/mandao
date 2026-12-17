@@ -15,7 +15,7 @@ function memoryStorage() {
   }
 }
 
-test('an existing order is preserved until a new order is recorded', () => {
+test('a new checkout preserves the legacy order and stores its own callback record', () => {
   for (const old of ['{"orderId":"old-order","userId":"91"}', '{}', '{']) {
     const storage = memoryStorage()
     storage.setItem(pendingOrderKey('91'), old)
@@ -25,8 +25,9 @@ test('an existing order is preserved until a new order is recorded', () => {
     assert.equal(storage.getItem(pendingOrderKey('91')), old)
     requests.complete(attempt, 'new-order', 'https://checkout.example.test/session')
     requests.end(attempt)
-    assert.equal(pendingOrderFromStorage(storage, '91')?.orderId, 'new-order')
-    assert.equal(pendingOrderFromStorage(storage, '91')?.checkoutUrl, 'https://checkout.example.test/session')
+    assert.equal(storage.getItem(pendingOrderKey('91')), old)
+    assert.equal(pendingOrderFromStorage(storage, '91', attempt.id)?.orderId, 'new-order')
+    assert.equal(pendingOrderFromStorage(storage, '91', attempt.id)?.checkoutUrl, 'https://checkout.example.test/session')
     const next = requests.begin({ ...snapshot, id: 'next-click' })
     assert.equal(next.id, 'next-click')
   }
@@ -54,18 +55,19 @@ test('checkout return data preserves its submitted product type and original cha
   assert.equal(order.kind, 'member')
   assert.equal(order.returnTo, '/read/10/1')
   assert.deepEqual(order.chapter, snapshot.chapter)
-  assert.deepEqual(pendingOrderFromStorage(storage, '91')?.chapter, snapshot.chapter)
+  assert.deepEqual(pendingOrderFromStorage(storage, '91', captured.id)?.chapter, snapshot.chapter)
 })
 
-test('each account stores its latest checkout independently', () => {
+test('each checkout is stored independently for its account and attempt', () => {
   const storage = memoryStorage()
   const requests = checkoutRequests({}, storage)
   const first = requests.begin(snapshot)
   const second = requests.begin({ ...snapshot, id: 'attempt-2', userId: '92', kind: 'coin' })
   requests.complete(first, 'order-1')
   requests.complete(second, 'order-2')
-  assert.equal(pendingOrderFromStorage(storage, '91')?.orderId, 'order-1')
-  assert.equal(pendingOrderFromStorage(storage, '92')?.orderId, 'order-2')
+  assert.equal(pendingOrderFromStorage(storage, '91', first.id)?.orderId, 'order-1')
+  assert.equal(pendingOrderFromStorage(storage, '92', second.id)?.orderId, 'order-2')
+  assert.equal(pendingOrderFromStorage(storage, '91', second.id), null)
 })
 
 test('a late response cannot replace a newer active checkout', () => {
@@ -79,7 +81,7 @@ test('a late response cannot replace a newer active checkout', () => {
   requests.end(first)
   assert.equal(active['91']?.id, second.id)
   requests.complete(second, 'new-order')
-  assert.equal(pendingOrderFromStorage(storage, '91')?.orderId, 'new-order')
+  assert.equal(pendingOrderFromStorage(storage, '91', second.id)?.orderId, 'new-order')
 })
 
 test('unavailable return-state storage fails before creating a request and malformed old data is ignored', () => {

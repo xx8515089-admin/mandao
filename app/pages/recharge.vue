@@ -21,7 +21,7 @@ function goBack(event: MouseEvent) {
     router.back()
   }
 }
-useSeoMeta({ title: 'Recharge · MANDO' })
+useSeoMeta({ title: 'Recharge' })
 </script>
 
 <template>
@@ -49,7 +49,6 @@ useSeoMeta({ title: 'Recharge · MANDO' })
 </template>
 
 <style scoped>
-.recharge-page { min-height: 100dvh; }
 .recharge-header { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; }
 .recharge-header a { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
 .recharge-header a:hover { color: var(--orange); }
