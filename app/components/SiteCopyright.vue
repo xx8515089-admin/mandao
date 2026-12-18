@@ -1,5 +1,10 @@
+<script setup lang="ts">
+const { effectiveChannel } = useNuxtApp().$entry
+</script>
+
 <template>
   <footer
+    v-if="!effectiveChannel"
     class="site-copyright"
     lang="zh-Hant"
   >
